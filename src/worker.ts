@@ -49,12 +49,12 @@ app.use(async (c, next) => {
 async function shared(c: C, respond: () => Promise<Response>): Promise<Response> {
   const key = cacheKey(c, c.req.path);
   const hit = await caches.default.match(key);
-  // A cached response's headers cannot be changed, and the ones above are set on every response.
-  if (hit) return new Response(hit.body, hit);
-  const response = await respond();
+  // A cached response's headers cannot be changed, so this copies it.
+  const response = hit ? new Response(hit.body, hit) : await respond();
   if (response.ok) {
+    // Set on a cached copy too: Cloudflare hands it back with the zone's browser cache time, which is hours.
     response.headers.set('Cache-Control', 'public, max-age=30');
-    c.executionCtx.waitUntil(caches.default.put(key, response.clone()));
+    if (!hit) c.executionCtx.waitUntil(caches.default.put(key, response.clone()));
   }
   return response;
 }
