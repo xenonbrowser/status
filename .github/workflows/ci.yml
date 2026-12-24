@@ -1,0 +1,114 @@
+name: CI
+
+# CI.md in MaudeCode/.github: the router picks the suites a change reaches from .github/ci-suites.json, and CI Gate
+# passes when every picked suite passed.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # A push to main queues behind the one before it. Every other run stands alone: a pull request's first attempt
+  # cancels the runs it replaces in `supersede`, and never waits for them to stop.
+  group: >-
+    ci-${{ github.event_name == 'push' && github.run_attempt == '1' && github.ref
+    || format('run-{0}-{1}', github.run_id, github.run_attempt) }}
+  cancel-in-progress: false
+
+jobs:
+  supersede:
+    name: Supersede
+    if: github.event_name == 'pull_request' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    continue-on-error: true # a fork's token cannot cancel
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel this pull request's older runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          BRANCH: ${{ github.head_ref }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          workflow="$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq .workflow_id)"
+          # The branch can hold URL-significant characters, so it goes as a query field. Another pull request from
+          # the same branch, to another base, keeps its runs.
+          gh api --method GET --paginate "repos/$REPO/actions/workflows/$workflow/runs" \
+            -f event=pull_request -f branch="$BRANCH" -F per_page=100 \
+            --jq ".workflow_runs[] | select(.id < $RUN_ID and .status != \"completed\"
+              and any(.pull_requests[]; .number == $PR)) | .id" |
+            while read -r id; do
+              gh api -X POST "repos/$REPO/actions/runs/$id/cancel" >/dev/null && echo "Cancelled run $id"
+            done
+
+  changes:
+    name: Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # a push compares with the last commit this workflow passed on
+    outputs:
+      suites: ${{ steps.suites.outputs.suites }}
+      worker: ${{ steps.suites.outputs.worker }}
+      dependencies: ${{ steps.suites.outputs.dependencies }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+      - id: suites
+        uses: MaudeCode/.github/actions/ci-suites@87259bad6daa0d63473225e7de1ee69fde0e5cd0
+
+  worker:
+    name: worker / lint, format, types and tests
+    needs: changes
+    if: needs.changes.outputs.worker == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - &node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run check
+
+  dependencies:
+    name: dependencies / pnpm audit
+    needs: changes
+    if: needs.changes.outputs.dependencies == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - run: pnpm audit --audit-level high
+
+  gate:
+    name: CI Gate
+    needs: [changes, worker, dependencies]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: MaudeCode/.github/actions/ci-gate@87259bad6daa0d63473225e7de1ee69fde0e5cd0
+        with:
+          needs: ${{ toJSON(needs) }}
+          selected: ${{ needs.changes.outputs.suites }}

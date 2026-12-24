@@ -1,0 +1,24 @@
+{
+  "suites": {
+    "worker": { "prePush": ["pnpm run lint", "pnpm run fmt:check", "pnpm run typecheck"] },
+    "dependencies": {}
+  },
+  "rules": [
+    { "paths": ["**/*.md", "LICENSE", ".gitignore"], "suites": [] },
+    {
+      "paths": [
+        "src/**",
+        "migrations/**",
+        "tests/**",
+        "wrangler.jsonc",
+        "tsconfig.json",
+        "vitest.config.ts",
+        ".oxlintrc.json",
+        ".oxfmtrc.json",
+        ".githooks/**",
+        ".github/test-*.json"
+      ],
+      "suites": ["worker"]
+    }
+  ]
+}

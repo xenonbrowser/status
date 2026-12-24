@@ -1,0 +1,35 @@
+{
+  "name": "@xenonbrowser/status",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Public status page for Xenon services.",
+  "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xenonbrowser/status.git"
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler d1 migrations apply DB --local && wrangler dev --var API_KEY:local-only",
+    "check": "pnpm run lint && pnpm run fmt:check && pnpm run typecheck && pnpm run test",
+    "lint": "oxlint --deny-warnings src tests",
+    "fmt": "oxfmt src tests",
+    "fmt:check": "oxfmt --check src tests",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tests",
+    "test": "maudecode-ci rules --config .github/test-rules.json && vitest run && maudecode-ci test-durations --config .github/test-durations.json dist/junit.xml"
+  },
+  "dependencies": {
+    "hono": "4.13.28"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261217.1",
+    "@maudecode/ci": "github:MaudeCode/.github#87259bad6daa0d63473225e7de1ee69fde0e5cd0",
+    "@types/node": "26.6.12",
+    "oxfmt": "0.81.0",
+    "oxlint": "1.96.0",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2",
+    "wrangler": "4.177.0"
+  },
+  "packageManager": "pnpm@12.16.1"
+}
