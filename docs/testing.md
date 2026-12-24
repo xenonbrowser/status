@@ -9,7 +9,7 @@ through `useWorker()` in [`tests/worker.ts`](../tests/worker.ts). `tests/states.
 from [`tests/fixtures.ts`](../tests/fixtures.ts).
 
 - **Network.** The Worker's requests pass through `globalThis.fetch` in the test process. `useWorker()` answers for
-  the services and for Cowtail, and throws for any other address.
+  the services, Cowtail and the agent's webhook, and throws for any other address.
 - **State.** Each test starts on an empty database.
 - **Time.** `run(minute)` runs a scheduled job as if that many minutes had passed. Never wait for a real minute. A new
   failure is checked again after two seconds, so split tests with many failures across files, which run side by side.

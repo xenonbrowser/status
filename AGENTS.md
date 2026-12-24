@@ -5,9 +5,10 @@ Before editing anything, read and apply the
 only what is local to this repository. A change to a shared rule goes to that page, not here.
 
 **Tracker.** Kanvil project `XSTAT`. Scopes:
-- `page`: the public pages, feeds and admin page (`src/html.ts`, `src/model.ts`, `src/incidents.ts`, `public/`)
+- `page`: the public pages, feeds, admin page and `/mcp` (`src/html.ts`,
+  `src/model.ts`, `src/incidents.ts`, `src/mcp.ts`, `public/`)
 - `monitor`: checks, outages, alerts and stored results (`src/services.ts`, `src/checks.ts`, `src/cron.ts`,
-  `src/alerts.ts`, `migrations/`)
+  `src/alerts.ts`, `src/agent.ts`, `migrations/`)
 - `tooling`: CI, Wrangler configuration, tests setup and documentation
 
 **Public data.** A public response never contains a service's address, a raw error, an alert setting or a key.

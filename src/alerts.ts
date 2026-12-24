@@ -1,6 +1,6 @@
 import type { Env } from './env';
 import { formatTime } from './model';
-import { STATUS_URL, titleOf } from './services';
+import { CHECKS, STATUS_URL, titleOf } from './services';
 
 const TIMEOUT_MS = 5000;
 
@@ -63,7 +63,7 @@ async function openItem(env: Env, outage: Outage): Promise<string | null> {
     // An outage that is already over is only being closed properly, so it can wait.
     urgency: outage.status === 'outage' && outage.ended_at === null ? 'now' : 'today',
     title:
-      outage.service_id === 'checks' ? 'Status checks have stopped' : TITLES[outage.status](titleOf(outage.service_id)),
+      outage.service_id === CHECKS ? 'Status checks have stopped' : TITLES[outage.status](titleOf(outage.service_id)),
     body: `Since ${formatTime(outage.started_at)}.${outage.detail ? `\n\n${outage.detail}` : ''}`,
     links: [{ label: 'Status page', url: STATUS_URL }],
     dedupeKey: `${outage.service_id}:${outage.id}`,
