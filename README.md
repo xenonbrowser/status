@@ -27,6 +27,7 @@ status page, and `/admin` with the key `local-only` for the admin page. A local 
 - `src/cron.ts` runs the checks each minute, stores daily totals, and opens or ends outages. A second job runs every
   15 minutes in an invocation of its own and opens an outage for a service without a recent result.
 - `src/alerts.ts` sends each outage to Cowtail, and tries again every minute until Cowtail has it.
+- `src/agent.ts` starts one of the owner's agents when an outage lasts three minutes.
 - `src/model.ts` turns the stored rows into what the page shows. `src/html.ts` renders every page on the server.
 - `src/incidents.ts` stores what the admin page and agents post, and refuses text that must not be public.
 - `src/mcp.ts` lets an agent read the status and post incidents.
@@ -55,6 +56,8 @@ Each one is a Worker secret. Set one with `wrangler secret put <name>`.
 | `MCP_TOKEN` | What agents send to `/mcp` as a bearer token. Without it, `/mcp` refuses everyone. Never reuse the admin key. |
 | `COWTAIL_URL` | Cowtail's base address, up to but not including `/api` |
 | `COWTAIL_TOKEN` | The token of this page's Cowtail source. Without both Cowtail settings, no alert is sent. |
+| `AGENT_URL` | The webhook that starts an agent, a [T3 Code scheduled task](https://github.com/pingdotgg/t3code/blob/main/docs/user/project-settings.md#webhook-automations). It holds a key of its own. |
+| `AGENT_SECRET` | Signs each call as `X-Status-Signature: sha256=<hex HMAC>`. Without both agent settings, no agent is called. |
 
 ## Deploy
 

@@ -51,7 +51,11 @@ export const SERVICES: Service[] = [
 
 export const CHECKED_SERVICES = SERVICES.filter((service) => !service.paused);
 
-export const titleOf = (id: string) => SERVICES.find((service) => service.id === id)?.title ?? id;
+/** The `service_id` of an outage of the checks themselves. */
+export const CHECKS = 'checks';
+
+export const titleOf = (id: string) =>
+  id === CHECKS ? 'Status checks' : (SERVICES.find((service) => service.id === id)?.title ?? id);
 
 /** A result older than this no longer counts: the service is unknown and the page is out of date. */
 export const STALE_AFTER = 5 * 60;

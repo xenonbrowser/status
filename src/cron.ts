@@ -1,12 +1,11 @@
+import { callAgent } from './agent';
 import { sendAlerts } from './alerts';
 import { checkServices } from './checks';
 import type { Env } from './env';
 import { HISTORY } from './model';
-import { CHECKED_SERVICES, STALE_AFTER } from './services';
+import { CHECKED_SERVICES, CHECKS, STALE_AFTER } from './services';
 
 const DAY = 86400;
-/** The `service_id` of an outage of the checks themselves. */
-export const CHECKS = 'checks';
 
 const endOutage = (db: D1Database, serviceId: string, now: number) =>
   // An outage Cowtail never heard of needs no alert once it is over.
@@ -80,7 +79,8 @@ export async function runChecks(env: Env, now: number): Promise<void> {
     );
   }
   if (statements.length) await db.batch(statements);
-  await sendAlerts(env);
+  // An outage that is due for an agent was open before this run, so a healthy minute costs no query.
+  await Promise.all([sendAlerts(env), open.size && callAgent(env, now)]);
 }
 
 /**
@@ -106,5 +106,5 @@ export async function runStaleCheck(env: Env, now: number): Promise<void> {
   } else if (stale.length) {
     await db.batch(stale.map(({ id, detail }) => openOutage(db, id, 'unknown', detail, now)));
   }
-  await sendAlerts(env);
+  await Promise.all([sendAlerts(env), callAgent(env, now)]);
 }

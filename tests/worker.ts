@@ -1,4 +1,5 @@
 // Runs the built Worker on an empty database, with Xenon and Cowtail answered by this process.
+import { createHmac } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from 'vitest';
 import { createTestHarness } from 'wrangler';
 
@@ -6,8 +7,19 @@ export const ADMIN_KEY = 'test-admin-key';
 export const MCP_TOKEN = 'test-mcp-token';
 const COWTAIL_URL = 'https://cowtail.example/actions';
 const COWTAIL_TOKEN = 'test-cowtail-token';
+const AGENT_URL = 'https://agent.example/hook';
+const AGENT_SECRET = 'test-agent-secret';
 /** Text that no public response may contain. */
-export const PRIVATE = ['auth.xenonbrowser.com', 'HTTP 5', 'cowtail', ADMIN_KEY, MCP_TOKEN, COWTAIL_TOKEN];
+export const PRIVATE = [
+  'auth.xenonbrowser.com',
+  'HTTP 5',
+  'cowtail',
+  ADMIN_KEY,
+  MCP_TOKEN,
+  COWTAIL_TOKEN,
+  'agent.example',
+  AGENT_SECRET,
+];
 
 interface Item {
   id: string;
@@ -19,7 +31,12 @@ interface Item {
 
 export function useWorker() {
   const server = createTestHarness({
-    workers: [{ configPath: './wrangler.jsonc', secrets: { ADMIN_KEY, MCP_TOKEN, COWTAIL_URL, COWTAIL_TOKEN } }],
+    workers: [
+      {
+        configPath: './wrangler.jsonc',
+        secrets: { ADMIN_KEY, MCP_TOKEN, COWTAIL_URL, COWTAIL_TOKEN, AGENT_URL, AGENT_SECRET },
+      },
+    ],
   });
   const start = Math.floor(Date.now() / 60_000) * 60_000;
   const healthy = { 'sign-in': 'up', sync: 'up', storage: 'up', email: 'up' };
@@ -33,6 +50,9 @@ export function useWorker() {
     /** `lose` stores the item but answers with a gateway timeout, and `hang` stores it and never answers. */
     cowtail: 'up' as 'up' | 'refuse' | 'lose' | 'hang',
     items: [] as Item[],
+    /** Whether the agent's webhook answers, and the calls it accepted. */
+    agentUp: true,
+    calls: [] as { id: string; services: string[] }[],
     recoveries: 0,
     refused: 0,
 
@@ -93,10 +113,27 @@ export function useWorker() {
     return Response.json({ ok: true, id: item.id });
   }
 
+  async function answerAgent(request: Request): Promise<Response> {
+    if (!worker.agentUp) return new Response(null, { status: 503 });
+    const body = await request.text();
+    const signature = createHmac('sha256', AGENT_SECRET).update(body).digest('hex');
+    if (request.headers.get('X-Status-Signature') !== `sha256=${signature}`) return new Response(null, { status: 401 });
+    worker.calls.push(JSON.parse(body));
+    return Response.json({ ok: true }, { status: 202 });
+  }
+
   beforeAll(() => server.listen());
   afterAll(() => server.close());
   beforeEach(async () => {
-    Object.assign(worker, { health: healthy, cowtail: 'up', items: [], recoveries: 0, refused: 0 });
+    Object.assign(worker, {
+      health: healthy,
+      cowtail: 'up',
+      items: [],
+      agentUp: true,
+      calls: [],
+      recoveries: 0,
+      refused: 0,
+    });
     await server.getWorker().applyD1Migrations('DB');
     // The harness sends the Worker's own requests through this process, so nothing reaches the network.
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -107,6 +144,7 @@ export function useWorker() {
           ? new Response(null, { status: worker.health })
           : Response.json(worker.health);
       if (request.url.startsWith(COWTAIL_URL)) return answerCowtail(request);
+      if (request.url === AGENT_URL) return answerAgent(request);
       throw new Error(`Unexpected request to ${request.url}`);
     });
   });
