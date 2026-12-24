@@ -1,0 +1,60 @@
+export interface Service {
+  id: string;
+  title: string;
+  meta: string;
+  /** Never published. */
+  url: string;
+  /** The service's own field in the JSON that `url` answers with. Without one, any 2xx answer is a pass. */
+  field?: string;
+  /** A paused service is not checked and raises no alert. The page shows it as unknown. */
+  paused?: boolean;
+}
+
+export const STATUS_URL = 'https://status.xenonbrowser.com';
+
+const HEALTH = 'https://auth.xenonbrowser.com/health';
+
+/** Every service the page shows, in order. */
+export const SERVICES: Service[] = [
+  {
+    id: 'website',
+    title: 'Account website',
+    meta: 'Account settings, devices and recovery',
+    url: 'https://account.xenonbrowser.com/',
+  },
+  {
+    id: 'sign-in',
+    title: 'Sign-in',
+    meta: 'Passkeys, email codes and account sessions',
+    url: HEALTH,
+    field: 'sign-in',
+  },
+  {
+    id: 'sync',
+    title: 'Synchronization',
+    meta: 'Encrypted changes and live updates between devices',
+    url: HEALTH,
+    field: 'sync',
+  },
+  {
+    id: 'storage',
+    title: 'Storage',
+    meta: 'Encrypted restore points, export and deletion',
+    url: HEALTH,
+    field: 'storage',
+  },
+  {
+    id: 'email',
+    title: 'Email delivery',
+    meta: 'Sign-in codes for accounts that use email',
+    url: HEALTH,
+    field: 'email',
+  },
+];
+
+export const CHECKED_SERVICES = SERVICES.filter((service) => !service.paused);
+
+export const titleOf = (id: string) => SERVICES.find((service) => service.id === id)?.title ?? id;
+
+/** A result older than this no longer counts: the service is unknown and the page is out of date. */
+export const STALE_AFTER = 5 * 60;

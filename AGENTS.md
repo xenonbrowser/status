@@ -5,17 +5,19 @@ Before editing anything, read and apply the
 only what is local to this repository. A change to a shared rule goes to that page, not here.
 
 **Tracker.** Kanvil project `XSTAT`. Scopes:
-- `page`: the public pages, feeds and admin page (`src/html/`, `src/api/`)
-- `monitor`: checks, outages, alerts and stored results (`src/checks.ts`, `src/cron.ts`, `src/health.ts`,
-  `src/alerts.ts`, `src/db.ts`, `migrations/`)
+- `page`: the public pages, feeds and admin page (`src/html.ts`, `src/model.ts`, `src/incidents.ts`, `public/`)
+- `monitor`: checks, outages, alerts and stored results (`src/services.ts`, `src/checks.ts`, `src/cron.ts`,
+  `src/alerts.ts`, `migrations/`)
 - `tooling`: CI, Wrangler configuration, tests setup and documentation
 
-**Public data.** A public response never contains a monitor's address, a raw error, an alert address or a key.
+**Public data.** A public response never contains a service's address, a raw error, an alert setting or a key.
+`src/model.ts` builds every public response and never reads the `detail` columns.
 
 **Database.** Every schema change is a new numbered file in `migrations/`. Never edit one that is on `main`.
 
-**Page scripts.** `src/html/` returns pages as template literals, so the outer string consumes a backslash written in an
-inline script. Write `[.]` or `\\.`, never `\.`.
+**Pages.** Every page is complete without JavaScript and loads nothing from another origin, which its
+Content-Security-Policy enforces. Colors, type and controls come from the pinned `@xenonbrowser/design`; use its
+`data-xn-*` controls and `--xn-*` tokens, and never copy a color or font. Pin a published release's full commit.
 
 **Validation.** `pnpm install --frozen-lockfile`, then `pnpm check`. `git config core.hooksPath .githooks` turns on the
 pre-push hook. [docs/testing.md](docs/testing.md) covers the tests.

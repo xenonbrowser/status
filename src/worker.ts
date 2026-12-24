@@ -1,140 +1,175 @@
-import { Hono } from 'hono';
-import type { Context } from 'hono';
-import { cors } from 'hono/cors';
-import type { Env } from './types';
-import * as db from './db';
-import * as monitorsApi from './api/monitors';
-import * as pagesApi from './api/pages';
-import * as noticesApi from './api/notices';
-import { uploadLogo, deleteLogo } from './api/upload';
-import { getPublicStatusPage, getPublicIncidentHistory, getPublicIncident } from './api/public';
-import { getStatusPageRSS, buildStatusPageRSS } from './api/rss';
-import { runCronJob } from './cron';
-import { runHealthCheck } from './health';
-import { renderAdmin } from './html/admin';
-import { renderStatusPage } from './html/status';
-import { renderHistoryPage } from './html/history';
-import { renderIncidentPage } from './html/incident';
+import { Hono, type Context } from 'hono';
+import { getCookie, setCookie } from 'hono/cookie';
+import { csrf } from 'hono/csrf';
+import { sha256 } from 'hono/utils/crypto';
+import { timingSafeEqual } from 'hono/utils/buffer';
+import { runChecks, runStaleCheck } from './cron';
+import type { Env } from './env';
+import {
+  adminPage,
+  draftOf,
+  historyPage,
+  homePage,
+  incidentFormPage,
+  incidentPage,
+  notFoundPage,
+  rss,
+  signInPage,
+  type ServiceDetail,
+} from './html';
+import { deleteIncident, postIncident, refuse, type Draft } from './incidents';
+import { readIncident, readRows, toFeed, toView } from './model';
 
+type C = Context<{ Bindings: Env }>;
 const app = new Hono<{ Bindings: Env }>();
 
-function noCacheHtml(c: Context<{ Bindings: Env }>, html: string) {
-  c.header('Cache-Control', 'no-cache, max-age=0, must-revalidate');
-  return c.html(html);
+const seconds = () => Math.floor(Date.now() / 1000);
+const readView = async (c: C) => {
+  const now = seconds();
+  return toView(await readRows(c.env.DB, now), now);
+};
+
+app.use(async (c, next) => {
+  await next();
+  const headers = {
+    'Content-Security-Policy': `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action ${c.req.path.startsWith('/admin') ? "'self'" : "'none'"}; frame-ancestors 'none'`,
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    'Permissions-Policy':
+      'accelerometer=(), autoplay=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), usb=()',
+    'Strict-Transport-Security': 'max-age=31536000',
+  };
+  for (const [name, value] of Object.entries(headers)) c.header(name, value);
+});
+
+// --- public ----------------------------------------------------------------
+
+/** Every public response goes through here, so many readers cost one read of the database per half minute. */
+async function shared(c: C, respond: () => Promise<Response>): Promise<Response> {
+  const key = cacheKey(c, c.req.path);
+  const hit = await caches.default.match(key);
+  // A cached response's headers cannot be changed, and the ones above are set on every response.
+  if (hit) return new Response(hit.body, hit);
+  const response = await respond();
+  if (response.ok) {
+    response.headers.set('Cache-Control', 'public, max-age=30');
+    c.executionCtx.waitUntil(caches.default.put(key, response.clone()));
+  }
+  return response;
 }
 
-// ── Custom domain routing ────────────────────────────────────────────────────
-app.use('*', async (c, next) => {
-  const url = new URL(c.req.url);
-  if (!url.hostname.endsWith('.workers.dev')) {
-    if (url.pathname === '/') {
-      const page = await db.getStatusPageByDomain(c.env.DB, url.hostname);
-      if (page) return noCacheHtml(c, renderStatusPage(page.slug, true));
-    }
-    if (url.pathname === '/history') {
-      const page = await db.getStatusPageByDomain(c.env.DB, url.hostname);
-      if (page) return noCacheHtml(c, renderHistoryPage(page.slug, true));
-    }
-    const incidentDataMatch = url.pathname.match(/^\/incidents\/([^/]+)\/data$/);
-    if (incidentDataMatch) {
-      const page = await db.getStatusPageByDomain(c.env.DB, url.hostname);
-      if (page) return getPublicIncident(c, page.slug, decodeURIComponent(incidentDataMatch[1]));
-    }
-    const incidentMatch = url.pathname.match(/^\/incidents\/([^/]+)$/);
-    if (incidentMatch) {
-      const page = await db.getStatusPageByDomain(c.env.DB, url.hostname);
-      if (page) return noCacheHtml(c, renderIncidentPage(page.slug, decodeURIComponent(incidentMatch[1]), true));
-    }
-    if (url.pathname === '/rss') {
-      const page = await db.getStatusPageByDomain(c.env.DB, url.hostname);
-      if (page) return buildStatusPageRSS(c, page.slug);
-    }
-  }
+// Without the query, which no page reads and which would let a reader skip the cache.
+const cacheKey = (c: C, path: string) => new URL(path, c.req.url).href;
+
+/** Shows an admin change at once here. Other Cloudflare locations follow when their copy expires. */
+const forget = (c: C, id: string) =>
+  Promise.all(
+    ['/', '/history', '/status.json', '/rss', `/incidents/${id}`].map((path) =>
+      caches.default.delete(cacheKey(c, path)),
+    ),
+  );
+
+app.get('/', (c) => shared(c, async () => c.html(homePage(await readView(c)))));
+app.get('/history', (c) => shared(c, async () => c.html(historyPage(await readView(c)))));
+app.get('/incidents/:id', (c) =>
+  shared(c, async () => {
+    const incident = await readIncident(c.env.DB, c.req.param('id'));
+    return incident ? c.html(incidentPage(incident)) : c.notFound();
+  }),
+);
+app.get('/status.json', (c) =>
+  shared(c, async () => c.json(toFeed(await readView(c)), 200, { 'Access-Control-Allow-Origin': '*' })),
+);
+app.get('/rss', (c) =>
+  shared(c, async () => c.body(rss(await readView(c)), 200, { 'Content-Type': 'application/rss+xml; charset=utf-8' })),
+);
+app.notFound((c) => c.html(notFoundPage(), 404));
+
+// --- admin -----------------------------------------------------------------
+
+const COOKIE = 'status-admin';
+/** The cookie proves knowledge of the key without holding it. A new key ends every session. */
+const sessionFor = async (key: string) => (await sha256(`xenon-status-admin:${key}`))!;
+
+app.use('/admin/*', csrf(), async (c, next) => {
+  c.header('Cache-Control', 'no-store');
+  c.header('X-Robots-Tag', 'noindex');
+  if (!c.env.ADMIN_KEY) return c.html(signInPage('No admin key is set on the server.'), 503);
+  if (c.req.path === '/admin/session') return next();
+  const session = getCookie(c, COOKIE);
+  if (!session || !(await timingSafeEqual(session, await sessionFor(c.env.ADMIN_KEY))))
+    return c.html(signInPage(), 401);
   return next();
 });
 
-// ── Auth middleware (API routes only) ────────────────────────────────────────
-app.use('/api/*', cors());
-app.use('/api/*', async (c, next) => {
-  const key = c.req.header('X-API-Key');
-  if (!key || key !== c.env.API_KEY) {
-    return c.json({ error: 'Unauthorized' }, 401);
-  }
-  await next();
+const cookieOptions = { path: '/admin', httpOnly: true, secure: true, sameSite: 'Strict' } as const;
+
+app.post('/admin/session', async (c) => {
+  const { key } = await c.req.parseBody();
+  if (typeof key !== 'string' || !(await timingSafeEqual(key, c.env.ADMIN_KEY)))
+    return c.html(signInPage('That key is not right.'), 401);
+  setCookie(c, COOKIE, await sessionFor(key), { ...cookieOptions, maxAge: 30 * 86400 });
+  return c.redirect('/admin', 303);
+});
+app.post('/admin/session/end', (c) => {
+  setCookie(c, COOKIE, '', { ...cookieOptions, maxAge: 0 });
+  return c.redirect('/admin', 303);
 });
 
-// ── Monitor API ──────────────────────────────────────────────────────────────
-app.get('/api/monitors', monitorsApi.listMonitors);
-app.post('/api/monitors', monitorsApi.createMonitor);
-app.put('/api/monitors/:id', monitorsApi.updateMonitor);
-app.delete('/api/monitors/:id', monitorsApi.deleteMonitor);
-app.get('/api/monitors/:id/checks', monitorsApi.getMonitorChecks);
-
-// ── Status Page API ──────────────────────────────────────────────────────────
-app.get('/api/pages', pagesApi.listPages);
-app.post('/api/pages', pagesApi.createPage);
-app.put('/api/pages/:id', pagesApi.updatePage);
-app.delete('/api/pages/:id', pagesApi.deletePage);
-app.get('/api/pages/:id/monitors', pagesApi.getPageMonitors);
-app.post('/api/pages/:id/monitors', pagesApi.addMonitorToPage);
-app.delete('/api/pages/:id/monitors/:monitorId', pagesApi.removeMonitorFromPage);
-
-// ── Notices API ──────────────────────────────────────────────────────────────
-app.get('/api/pages/:id/notices', noticesApi.listNotices);
-app.post('/api/pages/:id/notices', noticesApi.createNotice);
-app.post('/api/pages/:id/notices/:noticeId/updates', noticesApi.createNoticeUpdate);
-app.put('/api/pages/:id/notices/:noticeId/resolve', noticesApi.resolveNotice);
-app.delete('/api/pages/:id/notices/:noticeId', noticesApi.deleteNotice);
-
-// ── Logo upload API ──────────────────────────────────────────────────────────
-app.post('/api/pages/:id/logo', uploadLogo);
-app.delete('/api/pages/:id/logo', deleteLogo);
-
-// ── Public routes (no auth) ──────────────────────────────────────────────────
-app.get('/assets/*', async (c, next) => {
-  if (!c.env.ASSETS) return next();
-  const key = c.req.path.replace('/assets/', '');
-  const obj = await c.env.ASSETS.get(key);
-  if (!obj) return c.notFound();
-  return new Response(obj.body, {
-    headers: {
-      'Content-Type': obj.httpMetadata?.contentType ?? 'application/octet-stream',
-      'Cache-Control': 'public, max-age=31536000, immutable',
-    },
-  });
+app.get('/admin', async (c) => {
+  const { results } = await c.env.DB.prepare('SELECT id, detail FROM services').all<ServiceDetail>();
+  return c.html(adminPage(await readView(c), results));
 });
 
-app.get('/status/:slug/data', getPublicStatusPage);
-app.get('/status/:slug/history/data', getPublicIncidentHistory);
-app.get('/status/:slug/incidents/:incidentId/data', (c) => getPublicIncident(c));
-app.get('/status/:slug/incidents/:incidentId', async (c) => {
-  const page = await db.getStatusPage(c.env.DB, c.req.param('slug'));
-  if (!page) return c.notFound();
-  return noCacheHtml(c, renderIncidentPage(page.slug, c.req.param('incidentId')));
+app.get('/admin/incidents/new', (c) =>
+  c.html(
+    incidentFormPage({ title: '', impact: 'degraded', components: [], state: 'investigating', message: '' }, null),
+  ),
+);
+app.get('/admin/incidents/:id', async (c) => {
+  const incident = await readIncident(c.env.DB, c.req.param('id'));
+  return incident ? c.html(incidentFormPage(draftOf(incident), null, incident)) : c.notFound();
 });
-app.get('/status/:slug/history', async (c) => {
-  const page = await db.getStatusPage(c.env.DB, c.req.param('slug'));
-  if (!page) return c.notFound();
-  return noCacheHtml(c, renderHistoryPage(page.slug));
+
+app.post('/admin/incidents', async (c) => {
+  const draft = await readDraft(c);
+  const refusal = refuse(draft);
+  if (refusal) return c.html(incidentFormPage(draft, refusal), 422);
+  await forget(c, await postIncident(c.env.DB, draft, seconds()));
+  return c.redirect('/admin', 303);
 });
-app.get('/status/:slug/rss', getStatusPageRSS);
-app.get('/status/:slug', async (c) => {
-  const page = await db.getStatusPage(c.env.DB, c.req.param('slug'));
-  if (!page) return c.notFound();
-  return noCacheHtml(c, renderStatusPage(page.slug));
+app.post('/admin/incidents/:id', async (c) => {
+  const incident = await readIncident(c.env.DB, c.req.param('id'));
+  if (!incident) return c.notFound();
+  const draft = await readDraft(c);
+  const refusal = refuse(draft);
+  if (refusal) return c.html(incidentFormPage(draft, refusal, incident), 422);
+  await forget(c, await postIncident(c.env.DB, draft, seconds(), incident.id));
+  return c.redirect('/admin', 303);
 });
-app.get('/', (c) => noCacheHtml(c, renderAdmin(!!c.env.ASSETS)));
+app.post('/admin/incidents/:id/delete', async (c) => {
+  await deleteIncident(c.env.DB, c.req.param('id'));
+  await forget(c, c.req.param('id'));
+  return c.redirect('/admin', 303);
+});
+
+async function readDraft(c: C): Promise<Draft> {
+  const form = await c.req.formData();
+  const text = (name: string) => String(form.get(name) ?? '').trim();
+  return {
+    title: text('title'),
+    impact: text('impact'),
+    components: form.getAll('components').map(String),
+    state: text('state'),
+    message: text('message'),
+  };
+}
 
 export default {
   fetch: app.fetch,
-  async scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext) {
-    // Two independent cron triggers fire into this same handler (see
-    // wrangler.jsonc) — each is its own Worker invocation with its own CPU
-    // budget, so the health check can never add cost to a check-loop tick.
-    if (event.cron === '*/15 * * * *') {
-      ctx.waitUntil(runHealthCheck(env));
-    } else {
-      ctx.waitUntil(runCronJob(env));
-    }
+  // Each schedule is an invocation of its own, with its own processing limit.
+  async scheduled({ cron, scheduledTime }, env) {
+    await (cron === '*/15 * * * *' ? runStaleCheck : runChecks)(env, Math.floor(scheduledTime / 1000));
   },
-};
+} satisfies ExportedHandler<Env>;
