@@ -1,0 +1,6 @@
+packages:
+  - .
+# Both ship their binaries as packages, so neither install script is needed.
+allowBuilds:
+  esbuild: false
+  workerd: false
