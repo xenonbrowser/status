@@ -18,6 +18,7 @@ import {
   type ServiceDetail,
 } from './html';
 import { deleteIncident, postIncident, refuse, type Draft } from './incidents';
+import { answerMcp } from './mcp';
 import { readIncident, readRows, toFeed, toView } from './model';
 
 type C = Context<{ Bindings: Env }>;
@@ -70,6 +71,15 @@ const forget = (c: C, id: string) =>
     ),
   );
 
+/** The one way an incident reaches the public page, from the admin form and from an agent. */
+async function publish(c: C, draft: Draft, id?: string): Promise<{ id: string } | { refusal: string }> {
+  const refusal = refuse(draft);
+  if (refusal) return { refusal };
+  const posted = await postIncident(c.env.DB, draft, seconds(), id);
+  await forget(c, posted);
+  return { id: posted };
+}
+
 app.get('/', (c) => shared(c, async () => c.html(homePage(await readView(c)))));
 app.get('/history', (c) => shared(c, async () => c.html(historyPage(await readView(c)))));
 app.get('/incidents/:id', (c) =>
@@ -117,9 +127,11 @@ app.post('/admin/session/end', (c) => {
   return c.redirect('/admin', 303);
 });
 
+const readDetails = async (c: C) =>
+  (await c.env.DB.prepare('SELECT id, detail FROM services').all<ServiceDetail>()).results;
+
 app.get('/admin', async (c) => {
-  const { results } = await c.env.DB.prepare('SELECT id, detail FROM services').all<ServiceDetail>();
-  return c.html(adminPage(await readView(c), results));
+  return c.html(adminPage(await readView(c), await readDetails(c)));
 });
 
 app.get('/admin/incidents/new', (c) =>
@@ -134,18 +146,16 @@ app.get('/admin/incidents/:id', async (c) => {
 
 app.post('/admin/incidents', async (c) => {
   const draft = await readDraft(c);
-  const refusal = refuse(draft);
-  if (refusal) return c.html(incidentFormPage(draft, refusal), 422);
-  await forget(c, await postIncident(c.env.DB, draft, seconds()));
+  const result = await publish(c, draft);
+  if ('refusal' in result) return c.html(incidentFormPage(draft, result.refusal), 422);
   return c.redirect('/admin', 303);
 });
 app.post('/admin/incidents/:id', async (c) => {
   const incident = await readIncident(c.env.DB, c.req.param('id'));
   if (!incident) return c.notFound();
   const draft = await readDraft(c);
-  const refusal = refuse(draft);
-  if (refusal) return c.html(incidentFormPage(draft, refusal, incident), 422);
-  await forget(c, await postIncident(c.env.DB, draft, seconds(), incident.id));
+  const result = await publish(c, draft, incident.id);
+  if ('refusal' in result) return c.html(incidentFormPage(draft, result.refusal, incident), 422);
   return c.redirect('/admin', 303);
 });
 app.post('/admin/incidents/:id/delete', async (c) => {
@@ -165,6 +175,23 @@ async function readDraft(c: C): Promise<Draft> {
     message: text('message'),
   };
 }
+
+// --- agents ----------------------------------------------------------------
+
+app.all('/mcp', async (c) => {
+  c.header('Cache-Control', 'no-store');
+  const token = c.req.header('Authorization')?.match(/^Bearer (.+)$/i)?.[1];
+  if (!c.env.MCP_TOKEN || !token || !(await timingSafeEqual(token, c.env.MCP_TOKEN)))
+    return c.text('This address needs its token.', 401, { 'WWW-Authenticate': 'Bearer' });
+  return answerMcp(c.req.raw, {
+    read: async () => ({ ...toFeed(await readView(c)), checks: await readDetails(c) }),
+    find: async (id) => {
+      const incident = await readIncident(c.env.DB, id);
+      return incident && draftOf(incident);
+    },
+    publish: (draft, id) => publish(c, draft, id),
+  });
+});
 
 export default {
   fetch: app.fetch,

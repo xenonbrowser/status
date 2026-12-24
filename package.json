@@ -11,7 +11,7 @@
   "type": "module",
   "scripts": {
     "prepare": "rm -rf public/vendor && mkdir -p public/vendor/xenon-design && cd node_modules/@xenonbrowser/design && cp -R src/styles src/assets NOTICE.md \"$OLDPWD/public/vendor/xenon-design/\"",
-    "dev": "wrangler d1 migrations apply DB --local && wrangler dev --var ADMIN_KEY:local-only",
+    "dev": "wrangler d1 migrations apply DB --local && wrangler dev --var ADMIN_KEY:local-only --var MCP_TOKEN:local-only",
     "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
     "check": "pnpm run lint && pnpm run fmt:check && pnpm run typecheck && pnpm run test",
     "lint": "oxlint --deny-warnings src tests public",
@@ -26,6 +26,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261217.1",
     "@maudecode/ci": "github:MaudeCode/.github#87259bad6daa0d63473225e7de1ee69fde0e5cd0",
+    "@modelcontextprotocol/client": "2.6.0",
     "@types/node": "26.6.12",
     "@xenonbrowser/design": "github:xenonbrowser/design#646717543b3ad50f181cdaaed39d8c983a8503bc",
     "oxfmt": "0.81.0",
