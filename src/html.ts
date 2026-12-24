@@ -60,6 +60,10 @@ const ICONS: Record<string, string> = {
 const icon = (name: string, className = 'xn-status-icon') =>
   `<svg class="${className}" data-icon="${name}" aria-hidden="true" focusable="false" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[name]}</svg>`;
 
+/** An icon for the lamp, which takes the place of the icon's own circle. */
+const lampIcon = (name: string, className: string) =>
+  icon(name, className).replace(/viewBox="0 0 24 24"(.*?)<circle[^>]*>/, 'viewBox="5 5 14 14"$1');
+
 export const escape = (text: string) =>
   text.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 
@@ -93,8 +97,8 @@ const DAY_LABEL: Record<Exclude<DayKind, 'operational'>, string> = {
   maintenance: 'with maintenance',
   none: 'without results',
 };
-// Height carries the same meaning as colour.
-const DAY_HEIGHT: Record<DayKind, number> = { operational: 32, degraded: 22, outage: 14, maintenance: 22, none: 4 };
+// Height carries the same meaning as colour: the taller the bar, the worse the day.
+const DAY_HEIGHT: Record<DayKind, number> = { none: 20, operational: 20, maintenance: 26, degraded: 26, outage: 32 };
 
 const dayKind = (day?: DayCounts): DayKind =>
   !day ? 'none' : day.outage ? 'outage' : day.degraded ? 'degraded' : day.maintenance ? 'maintenance' : 'operational';
@@ -107,7 +111,7 @@ function uptimeBar({ days }: View['services'][number], now: number) {
   const byDay = new Map(days.map((day) => [day.day, day]));
   const today = now - (now % 86400);
   const counts: Partial<Record<DayKind, number>> = {};
-  const paths: Record<string, string> = {};
+  const plain = { none: '', operational: '' };
   let marked = '';
   for (let i = 0; i < HISTORY_DAYS; i++) {
     const start = today - (HISTORY_DAYS - 1 - i) * 86400;
@@ -115,33 +119,30 @@ function uptimeBar({ days }: View['services'][number], now: number) {
     const kind = dayKind(day);
     counts[kind] = (counts[kind] ?? 0) + 1;
     const height = DAY_HEIGHT[kind];
-    if (kind === 'operational' || kind === 'none')
-      paths[kind] = `${paths[kind] ?? ''}M${i * 4} ${32 - height}h3v${height}h-3z`;
+    const d = `M${i * 4} ${32 - height}h3v${height}h-3z`;
+    if (kind === 'none' || kind === 'operational') plain[kind] += d;
     else
-      marked += `<rect class="xn-status-day-${kind}" x="${i * 4}" y="${32 - height}" width="3" height="${height}"><title>${formatDate(start)}: ${kind === 'maintenance' ? 'maintenance' : percent(uptime([day!]))}</title></rect>`;
+      marked += `<path data-status="${kind}" d="${d}"><title>${formatDate(start)}: ${kind === 'maintenance' ? 'maintenance' : percent(uptime([day!]))}</title></path>`;
   }
-  const share = percent(uptime(days));
   const label = Object.entries(DAY_LABEL)
     .flatMap(([kind, text]) => (counts[kind as DayKind] ? [`${counts[kind as DayKind]} ${text}`] : []))
     .join(', ');
-  return `<svg class="xn-status-uptime" role="img" aria-label="Past ${HISTORY_DAYS} days: ${share}${label ? `. Days: ${label}` : ''}" viewBox="0 0 ${HISTORY_DAYS * 4 - 1} 32" preserveAspectRatio="none">${Object.entries(
-    paths,
-  )
-    .map(([kind, d]) => `<path class="xn-status-day-${kind}" d="${d}"/>`)
-    .join('')}${marked}</svg>
-              <p class="xn-status-uptime-legend" aria-hidden="true"><span>${HISTORY_DAYS} days ago</span><span>${share}</span><span>Today</span></p>`;
+  return `<svg class="xn-status-uptime" role="img" aria-label="Past ${HISTORY_DAYS} days: ${percent(uptime(days))}${label ? `. Days: ${label}` : ''}" viewBox="0 0 ${HISTORY_DAYS * 4 - 1} 32" preserveAspectRatio="none"><path data-status="none" d="${plain.none}"/><path data-status="operational" d="${plain.operational}"/>${marked}</svg>`;
 }
 
 // --- rows ------------------------------------------------------------------
 
 const serviceRow = (service: View['services'][number], now: number) => `
-            <li data-xn-row data-status="${service.status}">
-              <div data-xn-row-main>
+            <li data-xn-row class="xn-status-service">
+              <div class="xn-status-service-name">
                 <h3 data-xn-row-title class="xn-status-heading">${service.title}</h3>
                 <span data-xn-row-meta>${service.meta}</span>
               </div>
-              ${badge(service.status)}
-              <div class="xn-status-wide">${uptimeBar(service, now)}</div>
+              ${uptimeBar(service, now)}
+              <div class="xn-status-service-now">
+                <span class="xn-status-word" data-status="${service.status}">${icon(STATUS_LABEL[service.status].icon)}${STATUS_LABEL[service.status].label}</span>
+                <span data-xn-row-meta aria-hidden="true">${percent(uptime(service.days))}</span>
+              </div>
             </li>`;
 
 const incidentBadge = (incident: Incident) =>
@@ -152,7 +153,7 @@ const incidentUpdates = (incident: Incident) => `
                   .map(
                     (update) => `
                   <li class="xn-status-update">
-                    <p><strong>${STATES[update.state]}</strong> · ${time(update.at)}</p>
+                    <p class="xn-status-update-head"><strong>${STATES[update.state]}</strong>${time(update.at)}</p>
                     <p>${escape(update.message)}</p>
                   </li>`,
                   )
@@ -256,35 +257,38 @@ const toStatus = link('/', 'Current status', 'back');
 const toHistory = link('/history', 'History', 'history');
 
 export function homePage(view: View): string {
-  const state = OVERALL[view.overall];
-  const { tone, icon: name } = STATUS_LABEL[state.status];
   const { stale } = view;
+  const state = OVERALL[view.overall];
+  const [open, past] = [true, false].map((wanted) =>
+    view.recentIncidents
+      .filter((incident) => (incident.resolvedAt === null) === wanted)
+      .map((incident) => incidentRow(incident, { below: incidentUpdates(incident) })),
+  );
   return shell({
     // A link rather than a button, so it works without JavaScript.
     actions: `${link('/', 'Refresh', 'refresh')}${toHistory}`,
     body: ` data-expires-at="${((view.checkedAt ?? 0) + STALE_AFTER) * 1000}"`,
+    // The hero holds the look of an outdated page too, which the script switches to in an open tab.
     main: `
-        <div class="xn-status-hero" data-overall="${stale ? 'stale' : view.overall}">
-          <h1 data-xn-heading="hero" class="xn-status-hero-title"><span data-xn-status="inline" data-xn-tone="${stale ? 'info' : tone}" class="xn-status-hero-icon">${icon(stale ? 'clock' : name)}</span><span id="status-headline" data-stale-text="${STALE_HEADLINE}">${stale ? STALE_HEADLINE : state.headline}</span></h1>
-          <p class="xn-status-refreshed">${icon('clock')}<span>${view.checkedAt ? `Last checked ${time(view.checkedAt)}` : 'Not checked yet'}</span></p>
-          <p data-xn-status="inline" data-xn-tone="warning" role="status" class="xn-status-stale" id="status-stale"${stale ? '' : ' hidden'}>${icon('alert')}<span>These results are over ${STALE_AFTER / 60} minutes old.</span></p>
+        <div class="xn-status-hero" id="status-hero" data-status="${stale ? 'stale' : state.status}">
+          <span class="xn-status-lamp">${stale ? '' : lampIcon(STATUS_LABEL[state.status].icon, 'xn-status-lamp-now')}${lampIcon('clock', 'xn-status-lamp-stale')}</span>
+          <div class="xn-status-hero-text">
+            <h1 data-xn-heading="hero" id="status-headline" class="xn-status-hero-title" data-stale-text="${STALE_HEADLINE}">${stale ? STALE_HEADLINE : state.headline}</h1>
+            <p class="xn-status-checked">${view.checkedAt ? `Checked ${time(view.checkedAt)}` : 'Not checked yet'}</p>
+            <p class="xn-status-stale" role="status" id="status-stale"${stale ? '' : ' hidden'}>These results are over ${STALE_AFTER / 60} minutes old.</p>
+          </div>
         </div>
+${open.length ? section('status-open', 'Happening now', list(open, '')) : ''}
 ${section(
   'status-services',
   'Services',
-  list(
+  `${list(
     view.services.map((service) => serviceRow(service, view.now)),
     '',
-  ),
+  )}
+          <p class="xn-status-axis" aria-hidden="true"><span>${HISTORY_DAYS} days ago</span><span>Today</span></p>`,
 )}
-${section(
-  'status-incidents',
-  'Incidents',
-  list(
-    view.recentIncidents.map((incident) => incidentRow(incident, { below: incidentUpdates(incident) })),
-    'No incidents in the past 14 days.',
-  ),
-)}`,
+${section('status-incidents', 'Past incidents', list(past, 'None in the past 14 days.'))}`,
   });
 }
 
@@ -312,7 +316,7 @@ export function incidentPage(incident: Incident): string {
     main: `
         <div class="xn-status-incident">
           ${incidentBadge(incident)}${heading(escape(incident.title))}
-          <p class="xn-status-refreshed">Affects ${names(incident.components)}</p>${incidentUpdates(incident)}
+          <p class="xn-status-checked">Affects ${names(incident.components)}</p>${incidentUpdates(incident)}
         </div>`,
   });
 }

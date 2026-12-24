@@ -43,6 +43,7 @@
     const check = () => {
       if (Date.now() <= expires) return;
       document.getElementById('status-stale').hidden = false;
+      document.getElementById('status-hero').dataset.status = 'stale';
       headline.textContent = headline.dataset.staleText;
     };
     check();

@@ -49,57 +49,148 @@
 
 .xn-status-main {
   flex: 1;
+  /* The hero's light is wider than the page. */
+  overflow-x: clip;
 }
 
 .xn-status-content {
-  padding-block: 1.5rem 2.5rem;
+  padding-block: 1rem 3rem;
 }
 
-.xn-status-hero,
-.xn-status-incident {
+/* The color of a status, for whatever shows it: the lamp, a day in the chart, a word. */
+[data-status] {
+  --xn-status-tone: var(--xn-color-text-muted);
+}
+
+[data-status='operational'] {
+  --xn-status-tone: var(--xn-color-success);
+}
+
+[data-status='degraded'] {
+  --xn-status-tone: var(--xn-color-warning);
+}
+
+[data-status='outage'] {
+  --xn-status-tone: var(--xn-color-danger);
+}
+
+[data-status='maintenance'] {
+  --xn-status-tone: var(--xn-color-info);
+}
+
+/* A lamp whose light falls across the top of the page in the color of the status. */
+.xn-status-hero {
+  --xn-status-light: 34%;
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--xn-space-4) var(--xn-space-6);
+  padding-block: 2rem 3rem;
+}
+
+:root[data-xn-theme='light'] .xn-status-hero {
+  --xn-status-light: 16%;
+}
+
+:is(.xn-status-hero, .xn-status-title) + [data-xn-section] {
+  border-block-start: 0;
+}
+
+.xn-status-hero::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset-block: -14rem -10rem;
+  inset-inline: -50vw;
+  background: radial-gradient(
+    38rem 20rem at calc(50vw + 2.25rem) calc(50% - 2rem),
+    color-mix(in srgb, var(--xn-status-tone) var(--xn-status-light), transparent),
+    transparent 72%
+  );
+  pointer-events: none;
+}
+
+.xn-status-lamp {
+  flex: none;
+  display: grid;
+  place-items: center;
+  inline-size: clamp(3.25rem, 9vw, 4.5rem);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  color: var(--xn-color-surface);
+  background: radial-gradient(
+    circle at 50% 32%,
+    color-mix(in srgb, var(--xn-status-tone) 55%, white),
+    var(--xn-status-tone) 70%
+  );
+  box-shadow:
+    0 0 0 0.5rem color-mix(in srgb, var(--xn-status-tone) 18%, transparent),
+    0 0 3.5rem 0.5rem color-mix(in srgb, var(--xn-status-tone) 55%, transparent);
+  animation: xn-status-ignite 900ms var(--xn-ease-decelerate);
+}
+
+@keyframes xn-status-ignite {
+  from {
+    box-shadow:
+      0 0 0 0 color-mix(in srgb, var(--xn-status-tone) 18%, transparent),
+      0 0 0 0 color-mix(in srgb, var(--xn-status-tone) 55%, transparent);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .xn-status-lamp {
+    animation: none;
+  }
+}
+
+.xn-status-lamp svg {
+  inline-size: 62%;
+  block-size: 62%;
+}
+
+[data-status='stale'] .xn-status-lamp-now,
+:not([data-status='stale']) > .xn-status-lamp > .xn-status-lamp-stale {
+  display: none;
+}
+
+.xn-status-hero-text {
+  flex: 1 1 14rem;
+  min-inline-size: 0;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: var(--xn-space-3);
-  padding-block-end: 2rem;
+  gap: var(--xn-space-2);
 }
 
 .xn-status-hero-title {
   margin: 0;
-  font-size: min(var(--xn-text-display), 11vw);
+  max-inline-size: none;
+  font-size: min(var(--xn-text-2xl), 8vw);
+  line-height: 1.2;
   overflow-wrap: break-word;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--xn-space-3);
 }
 
-/* Starts from its longest word, so it stays beside the icon wherever that word fits. */
-#status-headline {
-  flex: 1 0 0;
-}
-
-.xn-status-hero-icon {
-  display: inline-flex;
-  align-items: center;
-  font-size: 1em;
-}
-
-.xn-status-refreshed,
+.xn-status-checked,
 .xn-status-stale {
   margin: 0;
-  display: flex;
-  align-items: center;
-  gap: var(--xn-space-2);
   font-size: var(--xn-text-sm);
-}
-
-.xn-status-refreshed {
   color: var(--xn-color-text-secondary);
 }
 
 .xn-status-stale[hidden] {
   display: none;
+}
+
+.xn-status-incident {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--xn-space-4);
+  padding-block: 1rem 2rem;
+}
+
+.xn-status-incident > .xn-status-title {
+  padding-block: 0;
 }
 
 .xn-status-heading {
@@ -109,7 +200,10 @@
 
 /* The page's width limits these, so a long word fits a narrow phone at any text size. */
 .xn-status-title {
+  padding-block: 1.5rem 0.5rem;
   font-size: min(var(--xn-text-2xl), 7vw);
+  font-weight: var(--xn-weight-regular);
+  letter-spacing: var(--xn-tracking-tighter);
 }
 
 .xn-status-subtitle {
@@ -117,7 +211,7 @@
 }
 
 .xn-status-heading[data-xn-row-title] {
-  font-size: min(var(--xn-text-sm), 7vw);
+  font-size: min(var(--xn-text-base), 7vw);
 }
 
 .xn-status-content [data-xn-row] {
@@ -130,63 +224,139 @@
   min-inline-size: 0;
 }
 
+/* Name and status share a line above the chart, or all three share one where they fit. The columns are fixed, so
+   the days of every service line up. */
+.xn-status-content .xn-status-service {
+  padding-block: var(--xn-space-4);
+}
+
+.xn-status-service-name {
+  flex: 1 1 8rem;
+}
+
+.xn-status-service-name,
+.xn-status-service-now {
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--xn-space-1);
+}
+
+.xn-status-service-now {
+  align-items: flex-end;
+}
+
+.xn-status-word {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  font-size: var(--xn-text-sm);
+  font-weight: var(--xn-weight-medium);
+  color: var(--xn-status-tone);
+}
+
 .xn-status-uptime {
+  order: 1;
   display: block;
   inline-size: 100%;
-  block-size: 2rem;
+  block-size: 2.5rem;
 }
 
-.xn-status-day-operational {
-  fill: var(--xn-color-success);
+.xn-status-uptime [data-status] {
+  fill: var(--xn-status-tone);
 }
 
-.xn-status-day-degraded {
-  fill: var(--xn-color-warning);
+/* Quiet, so the days with trouble stand out. */
+.xn-status-uptime [data-status='operational'] {
+  fill: color-mix(in srgb, var(--xn-status-tone) 72%, transparent);
 }
 
-.xn-status-day-outage {
-  fill: var(--xn-color-danger);
+.xn-status-uptime [data-status='none'] {
+  fill: color-mix(in srgb, var(--xn-status-tone) 28%, transparent);
 }
 
-.xn-status-day-maintenance {
-  fill: var(--xn-color-info);
-}
-
-.xn-status-day-none {
-  fill: var(--xn-color-border-strong);
-}
-
-.xn-status-uptime-legend {
-  margin: var(--xn-space-1) 0 0;
+.xn-status-axis {
+  margin: calc(-1 * var(--xn-space-4)) 0 0;
   display: flex;
-  flex-wrap: wrap;
   justify-content: space-between;
-  gap: var(--xn-space-1) var(--xn-space-3);
+  gap: var(--xn-space-3);
   font-size: var(--xn-text-xs);
-  color: var(--xn-color-text-secondary);
+  color: var(--xn-color-text-muted);
+}
+
+@media (min-width: 48rem) {
+  .xn-status-content .xn-status-service {
+    display: grid;
+    grid-template-columns: 16rem minmax(0, 1fr) 8rem;
+    align-items: center;
+    column-gap: var(--xn-space-8);
+  }
+
+  .xn-status-uptime {
+    order: 0;
+  }
+
+  .xn-status-axis {
+    margin-inline: calc(16rem + var(--xn-space-8)) calc(8rem + var(--xn-space-8));
+  }
 }
 
 .xn-status-updates {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--xn-space-3);
 }
 
+/* A line of updates with a dot at each, ending at the first one. */
 .xn-status-update {
-  padding-inline-start: var(--xn-space-3);
-  border-inline-start: 2px solid var(--xn-color-border);
+  position: relative;
+  padding-inline-start: var(--xn-space-6);
+  padding-block-end: var(--xn-space-5);
+}
+
+.xn-status-update:last-child {
+  padding-block-end: 0;
+}
+
+.xn-status-update::before,
+.xn-status-update:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  background: var(--xn-color-border-strong);
+}
+
+.xn-status-update::before {
+  inset-block-start: 0.4rem;
+  inset-inline-start: 0;
+  inline-size: 0.5rem;
+  block-size: 0.5rem;
+  border-radius: 50%;
+}
+
+.xn-status-update:first-child::before {
+  background: var(--xn-color-text);
+}
+
+.xn-status-update::after {
+  inset-block: 1.2rem -0.1rem;
+  inset-inline-start: calc(0.25rem - 0.5px);
+  inline-size: 1px;
 }
 
 .xn-status-update p {
   margin: 0;
+  max-inline-size: var(--xn-measure-wide);
   font-size: var(--xn-text-sm);
   overflow-wrap: anywhere;
 }
 
-.xn-status-update p:first-child,
+.xn-status-update-head {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--xn-space-3);
+}
+
+.xn-status-update time,
 .xn-status-empty {
   color: var(--xn-color-text-secondary);
 }

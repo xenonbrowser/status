@@ -25,6 +25,8 @@ export function useWorker() {
 
   const worker = {
     server,
+    /** The minute the runs count from. Read this rather than the clock, which may have moved on. */
+    startMinute: start / 60_000,
     /** What the health address answers: its JSON, or the status of a failure. */
     health: healthy as Record<string, string> | number,
     /** `lose` stores the item but answers with a gateway timeout, and `hang` stores it and never answers. */
