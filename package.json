@@ -12,6 +12,7 @@
   "scripts": {
     "prepare": "rm -rf public/vendor && mkdir -p public/vendor/xenon-design && cd node_modules/@xenonbrowser/design && cp -R src/styles src/assets NOTICE.md \"$OLDPWD/public/vendor/xenon-design/\"",
     "dev": "wrangler d1 migrations apply DB --local && wrangler dev --var ADMIN_KEY:local-only",
+    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
     "check": "pnpm run lint && pnpm run fmt:check && pnpm run typecheck && pnpm run test",
     "lint": "oxlint --deny-warnings src tests public",
     "fmt": "oxfmt src tests public",

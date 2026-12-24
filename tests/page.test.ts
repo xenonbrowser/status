@@ -1,4 +1,5 @@
 import { expect, test } from 'vitest';
+import { SERVICES } from '../src/services';
 import { ADMIN_KEY, PRIVATE, useWorker } from './worker';
 
 const DAY = 24 * 60;
@@ -114,7 +115,7 @@ test('running the checks again adds no service and keeps the first start time', 
   const services = async () => (await DB.prepare('SELECT id, tracked_since FROM services ORDER BY id').all()).results;
   await worker.run(0);
   const first = await services();
-  expect(first).toHaveLength(5);
+  expect(first).toHaveLength(SERVICES.length);
   await worker.run(1);
   expect(await services()).toEqual(first);
 });
