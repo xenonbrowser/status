@@ -123,7 +123,7 @@ test('running the checks again adds no service and keeps the first start time', 
 test('daily totals are deleted after 90 days', async () => {
   const { DB } = await worker.server.getWorker<{ DB: D1Database }>().getEnv();
   await worker.run(-92 * DAY);
-  const midnight = -(Math.floor(Date.now() / 60_000) % DAY);
+  const midnight = -(worker.startMinute % DAY);
   await worker.run(midnight);
   const { results } = await DB.prepare('SELECT DISTINCT day FROM uptime_days').all();
   expect(results).toHaveLength(1);
