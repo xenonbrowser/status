@@ -4,7 +4,7 @@ The public status page for Xenon services. A Cloudflare Worker checks each servi
 uptime in D1, finds outages by itself and reports them to the owner through Cowtail. Incidents and maintenance are
 posted from its admin page, with no deployment.
 
-The page is not live yet.
+It runs at [status.xenonbrowser.com](https://status.xenonbrowser.com).
 
 ## Run it
 
@@ -45,13 +45,22 @@ check job sends its queries in one batch. Keep new per-service queries in that b
 
 ## Settings
 
-Each one is a Worker secret.
+Each one is a Worker secret. Set one with `wrangler secret put <name>`.
 
 | Name | Value |
 | --- | --- |
 | `ADMIN_KEY` | The key for `/admin`. Changing it signs everyone out. |
 | `COWTAIL_URL` | Cowtail's base address, up to but not including `/api` |
 | `COWTAIL_TOKEN` | The token of this page's Cowtail source. Without both Cowtail settings, no alert is sent. |
+
+## Deploy
+
+Cloudflare builds every commit on `main` and runs `pnpm run deploy`, which applies new migrations and then replaces the
+Worker. A failed build leaves the running version in place. To go back, revert the commit, or run `wrangler rollback`
+when the cause is not a migration.
+
+A deployment by hand needs `CLOUDFLARE_ACCOUNT_ID` and a `CLOUDFLARE_API_TOKEN` with edit access to Workers scripts,
+Workers routes and D1.
 
 ## Licence
 

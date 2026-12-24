@@ -8,8 +8,15 @@
   "preview_urls": false,
   // Files under public/ are served as they are, with the headers in public/_headers. The Worker answers the rest.
   "assets": { "directory": "./public" },
-  // Local runs need no database ID. Going live adds the real one.
-  "d1_databases": [{ "binding": "DB", "database_name": "xenon-status", "migrations_dir": "migrations" }],
+  "routes": [{ "pattern": "status.xenonbrowser.com", "custom_domain": true }],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "xenon-status",
+      "database_id": "d757683d-3cfb-4985-b2a4-b3b7ce6620bb",
+      "migrations_dir": "migrations",
+    },
+  ],
   // The first runs the checks. The second reports when the checks stop, in an invocation of its own.
   "triggers": { "crons": ["* * * * *", "*/15 * * * *"] },
 }

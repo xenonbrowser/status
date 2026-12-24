@@ -14,14 +14,11 @@ export const STATUS_URL = 'https://status.xenonbrowser.com';
 
 const HEALTH = 'https://auth.xenonbrowser.com/health';
 
-/** Every service the page shows, in order. */
+/**
+ * Every service the page shows, in order. The account website joins at launch: until then Vercel answers every visitor
+ * there with its own sign-in.
+ */
 export const SERVICES: Service[] = [
-  {
-    id: 'website',
-    title: 'Account website',
-    meta: 'Account settings, devices and recovery',
-    url: 'https://account.xenonbrowser.com/',
-  },
   {
     id: 'sign-in',
     title: 'Sign-in',
