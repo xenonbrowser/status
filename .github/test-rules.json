@@ -1,7 +1,20 @@
 {
   "extends": "@maudecode/ci/rules/test-rules.base.json",
   "root": "..",
-  "roots": ["tests"],
+  "roots": [
+    "tests"
+  ],
   "filePattern": "\\.test\\.ts$",
-  "baseline": ".github/test-rules-baseline.json"
+  "baseline": ".github/test-rules-baseline.json",
+  "rules": {
+    "clock-second-read": {
+      "paths": [
+        ""
+      ],
+      "patterns": [
+        "\\bDate\\.now\\(\\)"
+      ],
+      "message": "test-audit clock: count from worker.startMinute, because the clock may have moved on since the harness started"
+    }
+  }
 }
