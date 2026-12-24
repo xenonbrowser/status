@@ -9,6 +9,7 @@
       "paths": [
         "src/**",
         "migrations/**",
+        "public/**",
         "tests/**",
         "wrangler.jsonc",
         "tsconfig.json",

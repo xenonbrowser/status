@@ -7,5 +7,5 @@
   "env": {
     "builtin": true
   },
-  "ignorePatterns": ["node_modules/**", "dist/**", "coverage/**"]
+  "ignorePatterns": ["node_modules/**", "dist/**", "public/vendor/**", "coverage/**"]
 }

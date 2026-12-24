@@ -1,0 +1,221 @@
+/* The status page's own layout. Colors, type and controls come from the pinned Xenon Design bundle in
+   vendor/xenon-design. */
+
+.xn-status-body {
+  margin: 0;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The buttons drop below the name when large text leaves no room beside it. */
+.xn-status-header {
+  display: flex;
+}
+
+.xn-status-header > [data-xn-brand] {
+  flex: 1 1 7rem;
+  min-inline-size: 0;
+}
+
+.xn-status-brand-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0.25rem;
+  border-radius: var(--xn-radius-md);
+  border: 1px solid var(--xn-color-border-strong);
+  background-image:
+    radial-gradient(circle at 20% 20%, color-mix(in srgb, var(--xn-brand-glint) 45%, transparent), transparent 62%),
+    radial-gradient(circle at 84% 84%, color-mix(in srgb, var(--xn-brand-violet) 50%, transparent), transparent 64%),
+    linear-gradient(180deg, var(--xn-brand-indigo-800), var(--xn-brand-indigo-950));
+  box-shadow: var(--xn-shadow-inset-highlight), var(--xn-shadow-glow);
+  flex: none;
+}
+
+.xn-status-icon {
+  flex: none;
+  inline-size: 1.125em;
+  block-size: 1.125em;
+}
+
+/* The theme button shows the theme it switches to. */
+:root:not([data-xn-theme='light']) .xn-status-icon-moon,
+:root[data-xn-theme='light'] .xn-status-icon-sun {
+  display: none;
+}
+
+.xn-status-main {
+  flex: 1;
+}
+
+.xn-status-content {
+  padding-block: 1.5rem 2.5rem;
+}
+
+.xn-status-hero,
+.xn-status-incident {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--xn-space-3);
+  padding-block-end: 2rem;
+}
+
+.xn-status-hero-title {
+  margin: 0;
+  font-size: min(var(--xn-text-display), 11vw);
+  overflow-wrap: break-word;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--xn-space-3);
+}
+
+/* Starts from its longest word, so it stays beside the icon wherever that word fits. */
+#status-headline {
+  flex: 1 0 0;
+}
+
+.xn-status-hero-icon {
+  display: inline-flex;
+  align-items: center;
+  font-size: 1em;
+}
+
+.xn-status-refreshed,
+.xn-status-stale {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--xn-space-2);
+  font-size: var(--xn-text-sm);
+}
+
+.xn-status-refreshed {
+  color: var(--xn-color-text-secondary);
+}
+
+.xn-status-stale[hidden] {
+  display: none;
+}
+
+.xn-status-heading {
+  margin: 0;
+  overflow-wrap: break-word;
+}
+
+/* The page's width limits these, so a long word fits a narrow phone at any text size. */
+.xn-status-title {
+  font-size: min(var(--xn-text-2xl), 7vw);
+}
+
+.xn-status-subtitle {
+  font-size: min(var(--xn-text-xl), 8vw);
+}
+
+.xn-status-heading[data-xn-row-title] {
+  font-size: min(var(--xn-text-sm), 7vw);
+}
+
+.xn-status-content [data-xn-row] {
+  padding-inline: 0;
+  align-items: flex-start;
+}
+
+.xn-status-wide {
+  flex: 1 0 100%;
+  min-inline-size: 0;
+}
+
+.xn-status-uptime {
+  display: block;
+  inline-size: 100%;
+  block-size: 2rem;
+}
+
+.xn-status-day-operational {
+  fill: var(--xn-color-success);
+}
+
+.xn-status-day-degraded {
+  fill: var(--xn-color-warning);
+}
+
+.xn-status-day-outage {
+  fill: var(--xn-color-danger);
+}
+
+.xn-status-day-maintenance {
+  fill: var(--xn-color-info);
+}
+
+.xn-status-day-none {
+  fill: var(--xn-color-border-strong);
+}
+
+.xn-status-uptime-legend {
+  margin: var(--xn-space-1) 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--xn-space-1) var(--xn-space-3);
+  font-size: var(--xn-text-xs);
+  color: var(--xn-color-text-secondary);
+}
+
+.xn-status-updates {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--xn-space-3);
+}
+
+.xn-status-update {
+  padding-inline-start: var(--xn-space-3);
+  border-inline-start: 2px solid var(--xn-color-border);
+}
+
+.xn-status-update p {
+  margin: 0;
+  font-size: var(--xn-text-sm);
+  overflow-wrap: anywhere;
+}
+
+.xn-status-update p:first-child,
+.xn-status-empty {
+  color: var(--xn-color-text-secondary);
+}
+
+.xn-status-empty {
+  margin: 0;
+  font-size: var(--xn-text-sm);
+}
+
+.xn-status-form {
+  max-inline-size: 36rem;
+  margin-block: var(--xn-space-6);
+}
+
+.xn-status-form legend {
+  padding: 0;
+}
+
+/* Lets the dialog lay out the form's parts, so its text scrolls between the title and the buttons. */
+.xn-status-dialog-form {
+  display: contents;
+}
+
+.xn-status-dialog-form [data-xn-dialog-title] {
+  font-size: min(var(--xn-text-lg), 7vw);
+}
+
+.xn-status-footer-meta {
+  margin-block-start: 0;
+  border-block-start: 0;
+  padding-block-start: 0;
+}

@@ -1,8 +1,8 @@
 # Xenon Status
 
 The public status page for Xenon services. A Cloudflare Worker checks each service every minute, keeps 90 days of
-history in D1, opens and closes outages by itself, and sends an alert for both. Incidents and maintenance are posted
-from its admin page, with no deployment.
+uptime in D1, finds outages by itself and reports them to the owner through Cowtail. Incidents and maintenance are
+posted from its admin page, with no deployment.
 
 The page is not live yet.
 
@@ -17,19 +17,41 @@ pnpm dev
 ```
 
 `pnpm dev` creates the local database, applies every migration and starts the Worker. Open the address it prints for the
-admin page and sign in with the key `local-only`. A local run makes no checks by itself. Open
-`/cdn-cgi/handler/scheduled?cron=*+*+*+*+*` to run them once.
+status page, and `/admin` with the key `local-only` for the admin page. A local run makes no checks by itself. Open
+`/cdn-cgi/handler/scheduled?cron=*+*+*+*+*` to run them once. That checks the live services.
 
 ## How it works
 
+- `src/services.ts` names the services and what is checked. Edit it to add, remove or pause one.
 - `src/worker.ts` holds the routes and starts both scheduled jobs.
-- `src/cron.ts` runs the checks each minute, records them, and opens or closes outages.
-- `src/health.ts` runs every 15 minutes in an invocation of its own and alerts when the checks have stopped.
-- `src/db.ts` holds every database query. `migrations/` holds the schema.
-- `src/html/` renders the public pages and the admin page.
+- `src/cron.ts` runs the checks each minute, stores daily totals, and opens or ends outages. A second job runs every
+  15 minutes in an invocation of its own and opens an outage for a service without a recent result.
+- `src/alerts.ts` sends each outage to Cowtail, and tries again every minute until Cowtail has it.
+- `src/model.ts` turns the stored rows into what the page shows. `src/html.ts` renders every page on the server.
+- `src/incidents.ts` stores what the admin page posts, and refuses text that must not be public.
+- `public/` holds the stylesheet and the script. `pnpm install` copies the pinned `@xenonbrowser/design` there.
 
-Cloudflare's free plan allows 10 ms of processing per invocation, so the check job batches its queries. Keep new
-per-service queries in those batches.
+| Address | What it shows |
+| --- | --- |
+| `/` | Current status, 90 days of uptime, and incidents of the past 14 days |
+| `/history` | Incidents and failed checks of the past 90 days |
+| `/incidents/<id>` | One incident and its updates |
+| `/status.json` | The same status for programs. `generatedAt` is the time of the latest check. |
+| `/rss` | Incidents and failed checks as a feed |
+| `/admin` | Posts and updates incidents |
+
+Public responses are cached for 30 seconds. Cloudflare's free plan allows 10 ms of processing per invocation, so the
+check job sends its queries in one batch. Keep new per-service queries in that batch.
+
+## Settings
+
+Each one is a Worker secret.
+
+| Name | Value |
+| --- | --- |
+| `ADMIN_KEY` | The key for `/admin`. Changing it signs everyone out. |
+| `COWTAIL_URL` | Cowtail's base address, up to but not including `/api` |
+| `COWTAIL_TOKEN` | The token of this page's Cowtail source. Without both Cowtail settings, no alert is sent. |
 
 ## Licence
 

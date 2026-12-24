@@ -6,6 +6,8 @@
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
   "preview_urls": false,
+  // Files under public/ are served as they are, with the headers in public/_headers. The Worker answers the rest.
+  "assets": { "directory": "./public" },
   // Local runs need no database ID. Going live adds the real one.
   "d1_databases": [{ "binding": "DB", "database_name": "xenon-status", "migrations_dir": "migrations" }],
   // The first runs the checks. The second reports when the checks stop, in an invocation of its own.
