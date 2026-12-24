@@ -3,10 +3,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from 'vitest';
 import { createTestHarness } from 'wrangler';
 
 export const ADMIN_KEY = 'test-admin-key';
+export const MCP_TOKEN = 'test-mcp-token';
 const COWTAIL_URL = 'https://cowtail.example/actions';
 const COWTAIL_TOKEN = 'test-cowtail-token';
 /** Text that no public response may contain. */
-export const PRIVATE = ['auth.xenonbrowser.com', 'HTTP 5', 'cowtail', ADMIN_KEY, COWTAIL_TOKEN];
+export const PRIVATE = ['auth.xenonbrowser.com', 'HTTP 5', 'cowtail', ADMIN_KEY, MCP_TOKEN, COWTAIL_TOKEN];
 
 interface Item {
   id: string;
@@ -18,7 +19,7 @@ interface Item {
 
 export function useWorker() {
   const server = createTestHarness({
-    workers: [{ configPath: './wrangler.jsonc', secrets: { ADMIN_KEY, COWTAIL_URL, COWTAIL_TOKEN } }],
+    workers: [{ configPath: './wrangler.jsonc', secrets: { ADMIN_KEY, MCP_TOKEN, COWTAIL_URL, COWTAIL_TOKEN } }],
   });
   const start = Math.floor(Date.now() / 60_000) * 60_000;
   const healthy = { 'sign-in': 'up', sync: 'up', storage: 'up', email: 'up' };

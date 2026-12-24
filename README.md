@@ -2,7 +2,7 @@
 
 The public status page for Xenon services. A Cloudflare Worker checks each service every minute, keeps 90 days of
 uptime in D1, finds outages by itself and reports them to the owner through Cowtail. Incidents and maintenance are
-posted from its admin page, with no deployment.
+posted from its admin page or by the owner's agents, with no deployment.
 
 It runs at [status.xenonbrowser.com](https://status.xenonbrowser.com).
 
@@ -28,7 +28,8 @@ status page, and `/admin` with the key `local-only` for the admin page. A local 
   15 minutes in an invocation of its own and opens an outage for a service without a recent result.
 - `src/alerts.ts` sends each outage to Cowtail, and tries again every minute until Cowtail has it.
 - `src/model.ts` turns the stored rows into what the page shows. `src/html.ts` renders every page on the server.
-- `src/incidents.ts` stores what the admin page posts, and refuses text that must not be public.
+- `src/incidents.ts` stores what the admin page and agents post, and refuses text that must not be public.
+- `src/mcp.ts` lets an agent read the status and post incidents.
 - `public/` holds the stylesheet and the script. `pnpm install` copies the pinned `@xenonbrowser/design` there.
 
 | Address | What it shows |
@@ -38,7 +39,8 @@ status page, and `/admin` with the key `local-only` for the admin page. A local 
 | `/incidents/<id>` | One incident and its updates |
 | `/status.json` | The same status for programs. `generatedAt` is the time of the latest check. |
 | `/rss` | Incidents and failed checks as a feed |
-| `/admin` | Posts and updates incidents |
+| `/admin` | Posts, updates and deletes incidents |
+| `/mcp` | The same for agents, as an MCP server, without deleting |
 
 Public responses are cached for 30 seconds. Cloudflare's free plan allows 10 ms of processing per invocation, so the
 check job sends its queries in one batch. Keep new per-service queries in that batch.
@@ -50,6 +52,7 @@ Each one is a Worker secret. Set one with `wrangler secret put <name>`.
 | Name | Value |
 | --- | --- |
 | `ADMIN_KEY` | The key for `/admin`. Changing it signs everyone out. |
+| `MCP_TOKEN` | What agents send to `/mcp` as a bearer token. Without it, `/mcp` refuses everyone. Never reuse the admin key. |
 | `COWTAIL_URL` | Cowtail's base address, up to but not including `/api` |
 | `COWTAIL_TOKEN` | The token of this page's Cowtail source. Without both Cowtail settings, no alert is sent. |
 
