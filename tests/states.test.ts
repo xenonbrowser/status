@@ -13,9 +13,20 @@ test.each([
   ['maintenance', 'Maintenance in progress', 'Maintenance', 'wrench'],
 ] as const)('the %s state reads as words and an icon, not only as a color', (name, headline, label, icon) => {
   const html = homePage(toView(STATES[name], NOW));
-  const title = html.match(/<h1[\s\S]*?<\/h1>/)![0];
-  expect(title).toContain(`data-icon="${icon}"`);
-  expect(title.replace(/<[^>]*>/g, '').trim()).toBe(headline);
+  // The lamp's first icon is the one shown. Its second is the clock an open tab switches to.
+  const [, lamp, title] = html.match(/xn-status-lamp">[\s\S]*?data-icon="([^"]+)"[\s\S]*?<h1[^>]*>([^<]*)<\/h1>/)!;
+  expect(lamp).toBe(icon);
+  expect(title).toBe(headline);
   expect(html).toMatch(new RegExp(`data-icon="[^"]+"[^>]*>.*</svg>${label}</span>`));
   expect(/id="status-stale" hidden/.test(html)).toBe(name !== 'stale');
+});
+
+test('an open incident comes before the services, a resolved one after', () => {
+  const html = homePage(toView(STATES.degraded, NOW));
+  const [open, services, resolved] = ['Delayed synchronization', '>Services<', 'Slow sign-in codes'].map((text) =>
+    html.indexOf(text),
+  );
+  expect(open).toBeGreaterThan(0);
+  expect(services).toBeGreaterThan(open);
+  expect(resolved).toBeGreaterThan(services);
 });
