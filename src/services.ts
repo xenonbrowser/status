@@ -57,5 +57,8 @@ export const CHECKS = 'checks';
 export const titleOf = (id: string) =>
   id === CHECKS ? 'Status checks' : (SERVICES.find((service) => service.id === id)?.title ?? id);
 
-/** A result older than this no longer counts: the service is unknown and the page is out of date. */
-export const STALE_AFTER = 5 * 60;
+/** Minutes between checks while no outage is open. Each one costs the managed service two billed function calls. */
+export const CHECK_MINUTES = 5;
+
+/** A result older than this no longer counts: the service is unknown and the page is out of date. One missed check fits. */
+export const STALE_AFTER = 12 * 60;

@@ -10,13 +10,13 @@ test('an outage opens one urgent item, and recovery resolves that item', async (
   expect(items()).toEqual([]);
 
   worker.down('sync');
-  await worker.run(1);
-  await worker.run(2);
+  await worker.run(5);
+  await worker.run(6);
   expect(items()).toEqual([{ title: 'Synchronization is down', urgency: 'now', open: true }]);
 
   worker.up();
-  await worker.run(3);
-  await worker.run(4);
+  await worker.run(7);
+  await worker.run(8);
   expect(items()).toEqual([{ title: 'Synchronization is down', urgency: 'now', open: false }]);
   expect(worker.recoveries).toBe(1);
 });

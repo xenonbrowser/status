@@ -74,6 +74,20 @@ test('uptime matches the stored results across days with failures, maintenance a
   expect(html).toContain('Maintenance in progress');
 });
 
+test('services are read every 5 minutes, and every minute of an outage, which counts for no more time than it took', async () => {
+  for (let minute = 0; minute < 10; minute += 1) await worker.run(minute);
+  expect(worker.reads).toBe(2);
+  worker.down('sync');
+  for (let minute = 10; minute < 13; minute += 1) await worker.run(minute);
+  // The first failure is read twice.
+  expect(worker.reads).toBe(6);
+  worker.up();
+  for (let minute = 13; minute < 17; minute += 1) await worker.run(minute);
+  expect(worker.reads).toBe(8);
+  // 16 of 23 minutes: 5 for each read while all is well, 1 for each during the outage.
+  expect(uptimeOf(await worker.text('/'), 'Synchronization')).toContain('69.56% uptime');
+});
+
 test('public responses never contain an address, a raw error, an alert setting or a key', async () => {
   worker.health = 503;
   await worker.run(0);
@@ -116,7 +130,7 @@ test('running the checks again adds no service and keeps the first start time', 
   await worker.run(0);
   const first = await services();
   expect(first).toHaveLength(SERVICES.length);
-  await worker.run(1);
+  await worker.run(5);
   expect(await services()).toEqual(first);
 });
 

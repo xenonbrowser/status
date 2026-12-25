@@ -38,7 +38,8 @@ export function useWorker() {
       },
     ],
   });
-  const start = Math.floor(Date.now() / 60_000) * 60_000;
+  // Minute 0 is one the job checks in.
+  const start = Math.floor(Date.now() / 300_000) * 300_000;
   const healthy = { 'sign-in': 'up', sync: 'up', storage: 'up', email: 'up' };
 
   const worker = {
@@ -55,6 +56,8 @@ export function useWorker() {
     calls: [] as { id: string; services: string[] }[],
     recoveries: 0,
     refused: 0,
+    /** How often the health address was read. */
+    reads: 0,
 
     /** Runs a scheduled job as if `minute` minutes had passed since the test began. */
     async run(minute: number, cron = '* * * * *') {
@@ -133,16 +136,19 @@ export function useWorker() {
       calls: [],
       recoveries: 0,
       refused: 0,
+      reads: 0,
     });
     await server.getWorker().applyD1Migrations('DB');
     // The harness sends the Worker's own requests through this process, so nothing reaches the network.
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const request = new Request(input, init);
       if (request.url === 'https://account.xenonbrowser.com/') return new Response('ok');
-      if (request.url === 'https://auth.xenonbrowser.com/health')
+      if (request.url === 'https://auth.xenonbrowser.com/health') {
+        worker.reads += 1;
         return typeof worker.health === 'number'
           ? new Response(null, { status: worker.health })
           : Response.json(worker.health);
+      }
       if (request.url.startsWith(COWTAIL_URL)) return answerCowtail(request);
       if (request.url === AGENT_URL) return answerAgent(request);
       throw new Error(`Unexpected request to ${request.url}`);

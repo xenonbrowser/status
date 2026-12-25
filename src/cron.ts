@@ -3,7 +3,7 @@ import { sendAlerts } from './alerts';
 import { checkServices } from './checks';
 import type { Env } from './env';
 import { HISTORY } from './model';
-import { CHECKED_SERVICES, CHECKS, STALE_AFTER } from './services';
+import { CHECK_MINUTES, CHECKED_SERVICES, CHECKS, STALE_AFTER } from './services';
 
 const DAY = 86400;
 
@@ -21,7 +21,10 @@ const openOutage = (db: D1Database, serviceId: string, status: string, detail: s
     .prepare('INSERT OR IGNORE INTO outages (service_id, status, detail, started_at) VALUES (?, ?, ?, ?)')
     .bind(serviceId, status, detail, now);
 
-/** Runs every minute: checks the services, stores the results, opens and ends outages, then sends any alert due. */
+/**
+ * Runs every minute: checks the services, stores the results, opens and ends outages, then sends any alert due. While no
+ * outage is open it checks only every `CHECK_MINUTES`.
+ */
 export async function runChecks(env: Env, now: number): Promise<void> {
   const db = env.DB;
   const [openRows, maintenanceRows] = await db.batch<{ service_id: string; status: string }>([
@@ -33,6 +36,10 @@ export async function runChecks(env: Env, now: number): Promise<void> {
   ]);
   const open = new Map(openRows.results.map((row) => [row.service_id, row.status]));
   const inMaintenance = new Set(maintenanceRows.results.map((row) => row.service_id));
+  const minute = Math.floor(now / 60);
+  if (!open.size && minute % CHECK_MINUTES) return sendAlerts(env);
+  // Uptime is a share of minutes, so a result counts for as many as pass until the next one.
+  const minutes = open.size ? 1 : CHECK_MINUTES;
 
   const alreadyDown = new Set([...open].flatMap(([id, status]) => (status === 'outage' ? [id] : [])));
   const results = await checkServices(CHECKED_SERVICES, alreadyDown);
@@ -56,10 +63,10 @@ export async function runChecks(env: Env, now: number): Promise<void> {
     statements.push(
       db
         .prepare(
-          `INSERT INTO uptime_days (service_id, day, ${column}) VALUES (?, ?, 1)
-           ON CONFLICT (service_id, day) DO UPDATE SET ${column} = ${column} + 1`,
+          `INSERT INTO uptime_days (service_id, day, ${column}) VALUES (?1, ?2, ?3)
+           ON CONFLICT (service_id, day) DO UPDATE SET ${column} = ${column} + ?3`,
         )
-        .bind(id, now - (now % DAY)),
+        .bind(id, now - (now % DAY), minutes),
     );
     // Failures are expected during maintenance.
     if (status !== 'operational' && inMaintenance.has(id)) continue;
@@ -72,7 +79,7 @@ export async function runChecks(env: Env, now: number): Promise<void> {
     // The checks work again, or the service left the list or was paused.
     if (id === CHECKS ? anyKnown : !results.has(id)) statements.push(endOutage(db, id, now));
 
-  if (Math.floor(now / 60) % 1440 === 0) {
+  if (minute % 1440 === 0) {
     statements.push(
       db.prepare('DELETE FROM uptime_days WHERE day < ?').bind(now - HISTORY),
       db.prepare('DELETE FROM outages WHERE ended_at < ?').bind(now - HISTORY),
