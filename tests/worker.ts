@@ -5,6 +5,7 @@ import { createTestHarness } from 'wrangler';
 
 export const ADMIN_KEY = 'test-admin-key';
 export const MCP_TOKEN = 'test-mcp-token';
+const HEALTH_KEY = 'test-health-key';
 const COWTAIL_URL = 'https://cowtail.example/actions';
 const COWTAIL_TOKEN = 'test-cowtail-token';
 const AGENT_URL = 'https://agent.example/hook';
@@ -12,10 +13,13 @@ const AGENT_SECRET = 'test-agent-secret';
 /** Text that no public response may contain. */
 export const PRIVATE = [
   'auth.xenonbrowser.com',
+  'sync.xenonbrowser.com',
   'HTTP 5',
   'cowtail',
   ADMIN_KEY,
   MCP_TOKEN,
+  HEALTH_KEY,
+  'token-',
   COWTAIL_TOKEN,
   'agent.example',
   AGENT_SECRET,
@@ -29,12 +33,21 @@ interface Item {
   open: boolean;
 }
 
-export function useWorker() {
+/** Without `checks`, the page has no key for them. */
+export function useWorker({ checks = true } = {}) {
   const server = createTestHarness({
     workers: [
       {
         configPath: './wrangler.jsonc',
-        secrets: { ADMIN_KEY, MCP_TOKEN, COWTAIL_URL, COWTAIL_TOKEN, AGENT_URL, AGENT_SECRET },
+        secrets: {
+          ...(checks && { HEALTH_KEY }),
+          ADMIN_KEY,
+          MCP_TOKEN,
+          COWTAIL_URL,
+          COWTAIL_TOKEN,
+          AGENT_URL,
+          AGENT_SECRET,
+        },
       },
     ],
   });
@@ -45,8 +58,12 @@ export function useWorker() {
     server,
     /** The minute the runs count from. Read this rather than the clock, which may have moved on. */
     startMinute: start / 60_000,
-    /** What the health address answers: its JSON, or the status of a failure. */
-    health: healthy as Record<string, string> | number,
+    /** The health results: a state for each component, the status of a failure, or a call that failed. */
+    health: healthy as Record<string, string> | number | 'error',
+    /** What sign-in's own address answers. */
+    entry: 200,
+    /** Whether the service still checks itself. */
+    checking: true,
     /** `lose` stores the item but answers with a gateway timeout, and `hang` stores it and never answers. */
     cowtail: 'up' as 'up' | 'refuse' | 'lose' | 'hang',
     items: [] as Item[],
@@ -55,6 +72,12 @@ export function useWorker() {
     calls: [] as { id: string; services: string[] }[],
     recoveries: 0,
     refused: 0,
+    /** What the page sent with each call for a check. */
+    asked: [] as { token: string | null; before?: unknown; down?: string }[],
+    /** The service refuses its own tokens, File Storage breaks a check that uses it, or one reply is lost. */
+    broken: null as 'sign-in' | 'storage' | 'reply' | null,
+    /** What the last check left behind for the next. */
+    left: 0,
 
     /** Runs a scheduled job as if `minute` minutes had passed since the test began. */
     async run(minute: number, cron = '* * * * *') {
@@ -82,6 +105,33 @@ export function useWorker() {
       });
     },
   };
+
+  /** As the service answers (xenonbrowser/sync, docs/deployment.md, Service health). */
+  async function answerCheck(request: Request): Promise<Response> {
+    const { path, args } = (await request.json()) as { path: string; args: Record<string, unknown> };
+    const { key, ...rest } = args;
+    expect({ path, key }).toEqual({ path: 'health:tick', key: HEALTH_KEY });
+    const token = request.headers.get('Authorization');
+    worker.asked.push({ token, ...rest });
+    if (typeof worker.health === 'number') return new Response(null, { status: worker.health });
+    if (worker.broken === 'sign-in' && token) return Response.json({ code: 'InvalidAuthHeader' }, { status: 401 });
+    if (worker.health === 'error' || (worker.broken === 'storage' && args.down !== 'storage'))
+      return Response.json({ status: 'error', errorMessage: 'Server Error' });
+    const until = Date.now() + (worker.checking ? 60_000 : -1);
+    const found = !args.before || (args.before as { content: number }).content === worker.left;
+    const states = {
+      ...worker.health,
+      ...(args.down ? { [String(args.down)]: 'down' } : {}),
+      ...(!found && { sync: 'down', storage: 'down' }),
+    };
+    const health = Object.entries(states).map(([component, state]) => ({ component, state, until }));
+    const content = (worker.left += 1);
+    if (worker.broken === 'reply') {
+      worker.broken = null;
+      return new Response(null, { status: 504 });
+    }
+    return Response.json({ status: 'success', value: { token: `token-${content}`, left: { content }, health } });
+  }
 
   async function answerCowtail(request: Request): Promise<Response> {
     if (request.headers.get('Authorization') !== `Bearer ${COWTAIL_TOKEN}`) return new Response(null, { status: 401 });
@@ -127,22 +177,27 @@ export function useWorker() {
   beforeEach(async () => {
     Object.assign(worker, {
       health: healthy,
+      entry: 200,
+      checking: true,
       cowtail: 'up',
       items: [],
       agentUp: true,
       calls: [],
       recoveries: 0,
       refused: 0,
+      asked: [],
+      broken: null,
+      left: 0,
     });
     await server.getWorker().applyD1Migrations('DB');
     // The harness sends the Worker's own requests through this process, so nothing reaches the network.
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const request = new Request(input, init);
       if (request.url === 'https://account.xenonbrowser.com/') return new Response('ok');
-      if (request.url === 'https://auth.xenonbrowser.com/health')
-        return typeof worker.health === 'number'
-          ? new Response(null, { status: worker.health })
-          : Response.json(worker.health);
+      if (request.url === 'https://auth.xenonbrowser.com/api/xenon/v1/accounts/methods')
+        return new Response(null, { status: worker.entry });
+      if (request.url === 'https://auth.xenonbrowser.com/health') return Response.json(worker.health);
+      if (request.url === 'https://sync.xenonbrowser.com/api/mutation') return answerCheck(request);
       if (request.url.startsWith(COWTAIL_URL)) return answerCowtail(request);
       if (request.url === AGENT_URL) return answerAgent(request);
       throw new Error(`Unexpected request to ${request.url}`);

@@ -24,6 +24,8 @@ status page, and `/admin` with the key `local-only` for the admin page. A local 
 
 - `src/services.ts` names the services and what is checked. Edit it to add, remove or pause one.
 - `src/worker.ts` holds the routes and starts both scheduled jobs.
+- `src/checks.ts` has the service [check itself](https://github.com/xenonbrowser/sync/blob/main/docs/deployment.md#service-health)
+  with one call, because Convex bills each, and hands each call what the one before returned.
 - `src/cron.ts` runs the checks each minute, stores daily totals, and opens or ends outages. A second job runs every
   15 minutes in an invocation of its own and opens an outage for a service without a recent result.
 - `src/alerts.ts` sends each outage to Cowtail, and tries again every minute until Cowtail has it.
@@ -53,6 +55,7 @@ Each one is a Worker secret. Set one with `wrangler secret put <name>`.
 | Name | Value |
 | --- | --- |
 | `ADMIN_KEY` | The key for `/admin`. Changing it signs everyone out. |
+| `HEALTH_KEY` | The `XENON_HEALTH_KEY` of the production service. Without it, as in a local run, the page only reads the service's latest results. |
 | `MCP_TOKEN` | What agents send to `/mcp` as a bearer token. Without it, `/mcp` refuses everyone. Never reuse the admin key. |
 | `COWTAIL_URL` | Cowtail's base address, up to but not including `/api` |
 | `COWTAIL_TOKEN` | The token of this page's Cowtail source. Without both Cowtail settings, no alert is sent. |

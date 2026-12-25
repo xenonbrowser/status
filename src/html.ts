@@ -418,7 +418,7 @@ ${section(
             <li data-xn-row>
               <div data-xn-row-main>
                 <h3 data-xn-row-title class="xn-status-heading">${title}</h3>
-                <span data-xn-row-meta="ltr">${escape(url)}</span>
+                ${url ? `<span data-xn-row-meta="ltr">${escape(url)}</span>` : ''}
                 <span data-xn-row-meta>${paused ? 'Paused' : checkedAt ? time(checkedAt) : 'No result yet'}</span>
                 ${detailOf.get(id) ? `<span data-xn-row-meta="ltr">${escape(detailOf.get(id)!)}</span>` : ''}
               </div>

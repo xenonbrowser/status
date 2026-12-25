@@ -1,11 +1,13 @@
 import { callAgent } from './agent';
 import { sendAlerts } from './alerts';
-import { checkServices } from './checks';
+import { checkServices, type HealthRun } from './checks';
 import type { Env } from './env';
 import { HISTORY } from './model';
-import { CHECKED_SERVICES, CHECKS, STALE_AFTER } from './services';
+import { CHECKED_SERVICES, CHECKS, STALE_AFTER, URL_MINUTES } from './services';
 
 const DAY = 86400;
+/** Seconds. The service's token lasts an hour, and so does the file a check leaves behind. */
+const RUN_LASTS = 1800;
 
 const endOutage = (db: D1Database, serviceId: string, now: number) =>
   // An outage Cowtail never heard of needs no alert once it is over.
@@ -24,21 +26,29 @@ const openOutage = (db: D1Database, serviceId: string, status: string, detail: s
 /** Runs every minute: checks the services, stores the results, opens and ends outages, then sends any alert due. */
 export async function runChecks(env: Env, now: number): Promise<void> {
   const db = env.DB;
-  const [openRows, maintenanceRows] = await db.batch<{ service_id: string; status: string }>([
+  const [openRows, maintenanceRows, runRows] = await db.batch<{ service_id: string; status: string; run: string }>([
     db.prepare('SELECT service_id, status FROM outages WHERE ended_at IS NULL'),
     db.prepare(
       `SELECT value AS service_id FROM incidents, json_each(components)
        WHERE resolved_at IS NULL AND impact = 'maintenance'`,
     ),
+    db.prepare('SELECT run FROM health_run WHERE at > ?').bind(now - RUN_LASTS),
   ]);
   const open = new Map(openRows.results.map((row) => [row.service_id, row.status]));
   const inMaintenance = new Set(maintenanceRows.results.map((row) => row.service_id));
+  const minute = Math.floor(now / 60);
 
   const alreadyDown = new Set([...open].flatMap(([id, status]) => (status === 'outage' ? [id] : [])));
-  const results = await checkServices(CHECKED_SERVICES, alreadyDown);
+  const before = runRows.results.length ? (JSON.parse(runRows.results[0].run) as HealthRun) : null;
+  const urls = open.size > 0 || minute % URL_MINUTES === 0;
+  const { results, run } = await checkServices(CHECKED_SERVICES, alreadyDown, urls, env.HEALTH_KEY, before);
 
   // One batch, because each call to D1 costs processing time whatever its size.
   const statements: D1PreparedStatement[] = [];
+  if (run !== before)
+    statements.push(
+      db.prepare('INSERT OR REPLACE INTO health_run (id, run, at) VALUES (1, ?, ?)').bind(JSON.stringify(run), now),
+    );
   for (const [id, { status, detail }] of results) {
     const known = status !== 'unknown';
     statements.push(
@@ -72,7 +82,7 @@ export async function runChecks(env: Env, now: number): Promise<void> {
     // The checks work again, or the service left the list or was paused.
     if (id === CHECKS ? anyKnown : !results.has(id)) statements.push(endOutage(db, id, now));
 
-  if (Math.floor(now / 60) % 1440 === 0) {
+  if (minute % 1440 === 0) {
     statements.push(
       db.prepare('DELETE FROM uptime_days WHERE day < ?').bind(now - HISTORY),
       db.prepare('DELETE FROM outages WHERE ended_at < ?').bind(now - HISTORY),

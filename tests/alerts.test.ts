@@ -21,6 +21,29 @@ test('an outage opens one urgent item, and recovery resolves that item', async (
   expect(worker.recoveries).toBe(1);
 });
 
+const all = ['Sign-in', 'Synchronization', 'Storage', 'Email delivery'];
+test.each([
+  ['the service stopped checking itself', all, { checking: false }],
+  ['the checks fail', all, { health: 'error' }],
+  ['the service refuses its own token', ['Sign-in'], { broken: 'sign-in' }],
+  ['File Storage breaks the check', ['Storage'], { broken: 'storage' }],
+  ["sign-in's own address fails", ['Sign-in'], { entry: 503 }],
+])('an outage opens when %s, and lasts until that ends', async (_, services, failure) => {
+  const reported = (open: boolean) =>
+    expect.arrayContaining(services.map((name) => ({ title: `${name} is down`, urgency: 'now', open })));
+  Object.assign(worker, failure);
+  // Sign-in's own address is read once in these 10 minutes, then every minute.
+  for (let minute = 0; minute < 10; minute += 1) await worker.run(minute);
+  expect(items()).toHaveLength(services.length);
+  expect(items()).toEqual(reported(true));
+
+  Object.assign(worker, { checking: true, entry: 200, broken: null });
+  worker.up();
+  await worker.run(10);
+  expect(items()).toHaveLength(services.length);
+  expect(items()).toEqual(reported(false));
+});
+
 test('a degraded service can wait until later today', async () => {
   worker.health = { 'sign-in': 'up', sync: 'up', storage: 'degraded', email: 'up' };
   await worker.run(0);
