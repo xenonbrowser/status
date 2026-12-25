@@ -10,15 +10,36 @@ test('an outage opens one urgent item, and recovery resolves that item', async (
   expect(items()).toEqual([]);
 
   worker.down('sync');
+  await worker.run(4);
   await worker.run(5);
-  await worker.run(6);
   expect(items()).toEqual([{ title: 'Synchronization is down', urgency: 'now', open: true }]);
 
   worker.up();
+  await worker.run(6);
   await worker.run(7);
-  await worker.run(8);
   expect(items()).toEqual([{ title: 'Synchronization is down', urgency: 'now', open: false }]);
   expect(worker.recoveries).toBe(1);
+});
+
+const all = ['Sign-in', 'Synchronization', 'Storage', 'Email delivery'];
+test.each([
+  ['the service stopped checking itself', all, { checking: false }],
+  ['the results cannot be read', all, { health: 'error' }],
+  ["sign-in's own address fails", ['Sign-in'], { entry: 503 }],
+])('an outage opens when %s, and lasts until that ends', async (_, services, failure) => {
+  const reported = (open: boolean) =>
+    expect.arrayContaining(services.map((name) => ({ title: `${name} is down`, urgency: 'now', open })));
+  Object.assign(worker, failure);
+  // Sign-in's own address is read once in these 10 minutes, then every minute.
+  for (let minute = 0; minute < 10; minute += 1) await worker.run(minute);
+  expect(items()).toHaveLength(services.length);
+  expect(items()).toEqual(reported(true));
+
+  Object.assign(worker, { checking: true, entry: 200 });
+  worker.up();
+  await worker.run(10);
+  expect(items()).toHaveLength(services.length);
+  expect(items()).toEqual(reported(false));
 });
 
 test('a degraded service can wait until later today', async () => {
@@ -30,7 +51,7 @@ test('a degraded service can wait until later today', async () => {
 test('a service without a recent result alerts until it has one', async () => {
   worker.health = { 'sign-in': 'up', sync: 'up', storage: 'up' };
   await worker.run(0);
-  await worker.run(15);
+  await worker.run(14);
   await worker.run(15, STALE_CHECK);
   expect(items()).toEqual([{ title: 'Email delivery has no recent check result', urgency: 'today', open: true }]);
 

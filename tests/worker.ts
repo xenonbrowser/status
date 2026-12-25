@@ -12,6 +12,7 @@ const AGENT_SECRET = 'test-agent-secret';
 /** Text that no public response may contain. */
 export const PRIVATE = [
   'auth.xenonbrowser.com',
+  'sync.xenonbrowser.com',
   'HTTP 5',
   'cowtail',
   ADMIN_KEY,
@@ -38,16 +39,20 @@ export function useWorker() {
       },
     ],
   });
-  // Minute 0 is one the job checks in.
-  const start = Math.floor(Date.now() / 300_000) * 300_000;
+  // Minute 0 is one the job checks in. The page compares results with the real clock, so it is as recent as possible.
+  const start = Math.floor(Date.now() / 120_000) * 120_000;
   const healthy = { 'sign-in': 'up', sync: 'up', storage: 'up', email: 'up' };
 
   const worker = {
     server,
     /** The minute the runs count from. Read this rather than the clock, which may have moved on. */
     startMinute: start / 60_000,
-    /** What the health address answers: its JSON, or the status of a failure. */
-    health: healthy as Record<string, string> | number,
+    /** The health results: a state for each component, the status of a failure, or a query that failed. */
+    health: healthy as Record<string, string> | number | 'error',
+    /** What sign-in's own address answers. */
+    entry: 200,
+    /** Whether the service still checks itself. */
+    checking: true,
     /** `lose` stores the item but answers with a gateway timeout, and `hang` stores it and never answers. */
     cowtail: 'up' as 'up' | 'refuse' | 'lose' | 'hang',
     items: [] as Item[],
@@ -56,7 +61,7 @@ export function useWorker() {
     calls: [] as { id: string; services: string[] }[],
     recoveries: 0,
     refused: 0,
-    /** How often the health address was read. */
+    /** How often the health results were read. */
     reads: 0,
 
     /** Runs a scheduled job as if `minute` minutes had passed since the test began. */
@@ -130,6 +135,8 @@ export function useWorker() {
   beforeEach(async () => {
     Object.assign(worker, {
       health: healthy,
+      entry: 200,
+      checking: true,
       cowtail: 'up',
       items: [],
       agentUp: true,
@@ -143,11 +150,16 @@ export function useWorker() {
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const request = new Request(input, init);
       if (request.url === 'https://account.xenonbrowser.com/') return new Response('ok');
-      if (request.url === 'https://auth.xenonbrowser.com/health') {
+      if (request.url === 'https://auth.xenonbrowser.com/api/xenon/v1/accounts/methods')
+        return new Response(null, { status: worker.entry });
+      if (request.url === 'https://sync.xenonbrowser.com/api/query') {
         worker.reads += 1;
-        return typeof worker.health === 'number'
-          ? new Response(null, { status: worker.health })
-          : Response.json(worker.health);
+        expect(await request.json()).toMatchObject({ path: 'health:status', args: {} });
+        if (typeof worker.health === 'number') return new Response(null, { status: worker.health });
+        if (worker.health === 'error') return Response.json({ status: 'error', errorMessage: 'Server Error' });
+        const until = Date.now() + (worker.checking ? 60_000 : -1);
+        const value = Object.entries(worker.health).map(([component, state]) => ({ component, state, until }));
+        return Response.json({ status: 'success', value });
       }
       if (request.url.startsWith(COWTAIL_URL)) return answerCowtail(request);
       if (request.url === AGENT_URL) return answerAgent(request);

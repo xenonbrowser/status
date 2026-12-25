@@ -3,7 +3,7 @@ import { sendAlerts } from './alerts';
 import { checkServices } from './checks';
 import type { Env } from './env';
 import { HISTORY } from './model';
-import { CHECK_MINUTES, CHECKED_SERVICES, CHECKS, STALE_AFTER } from './services';
+import { CHECK_MINUTES, CHECKED_SERVICES, CHECKS, ENTRY_MINUTES, STALE_AFTER } from './services';
 
 const DAY = 86400;
 
@@ -42,7 +42,7 @@ export async function runChecks(env: Env, now: number): Promise<void> {
   const minutes = open.size ? 1 : CHECK_MINUTES;
 
   const alreadyDown = new Set([...open].flatMap(([id, status]) => (status === 'outage' ? [id] : [])));
-  const results = await checkServices(CHECKED_SERVICES, alreadyDown);
+  const results = await checkServices(CHECKED_SERVICES, alreadyDown, open.size > 0 || minute % ENTRY_MINUTES === 0);
 
   // One batch, because each call to D1 costs processing time whatever its size.
   const statements: D1PreparedStatement[] = [];

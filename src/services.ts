@@ -4,15 +4,18 @@ export interface Service {
   meta: string;
   /** Never published. */
   url: string;
-  /** The service's own field in the JSON that `url` answers with. Without one, any 2xx answer is a pass. */
+  /** The service's component in the health results that `url` answers with. Without one, any 2xx answer is a pass. */
   field?: string;
+  /** Another address the service needs, read every `ENTRY_MINUTES` and during an outage. Any 2xx answer is a pass. */
+  entry?: string;
   /** A paused service is not checked and raises no alert. The page shows it as unknown. */
   paused?: boolean;
 }
 
 export const STATUS_URL = 'https://status.xenonbrowser.com';
 
-const HEALTH = 'https://auth.xenonbrowser.com/health';
+/** Convex's address for reading one public query, which costs one function call. Its HTTP actions cost two. */
+const HEALTH = 'https://sync.xenonbrowser.com/api/query';
 
 /**
  * Every service the page shows, in order. The account website joins at launch: until then Vercel answers every visitor
@@ -25,6 +28,8 @@ export const SERVICES: Service[] = [
     meta: 'Passkeys, email codes and account sessions',
     url: HEALTH,
     field: 'sign-in',
+    // Sign-in has its own domain. Reading its methods costs one function call and no database read.
+    entry: 'https://auth.xenonbrowser.com/api/xenon/v1/accounts/methods',
   },
   {
     id: 'sync',
@@ -57,8 +62,9 @@ export const CHECKS = 'checks';
 export const titleOf = (id: string) =>
   id === CHECKS ? 'Status checks' : (SERVICES.find((service) => service.id === id)?.title ?? id);
 
-/** Minutes between checks while no outage is open. Each one costs the managed service two billed function calls. */
-export const CHECK_MINUTES = 5;
+/** Minutes between checks while no outage is open. Convex bills each one as a function call. */
+export const CHECK_MINUTES = 2;
+export const ENTRY_MINUTES = 10;
 
 /** A result older than this no longer counts: the service is unknown and the page is out of date. One missed check fits. */
-export const STALE_AFTER = 12 * 60;
+export const STALE_AFTER = 5 * 60;

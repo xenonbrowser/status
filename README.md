@@ -1,6 +1,6 @@
 # Xenon Status
 
-The public status page for Xenon services. A Cloudflare Worker checks each service every 5 minutes, and every minute
+The public status page for Xenon services. A Cloudflare Worker checks each service every 2 minutes, and every minute
 during an outage. It keeps 90 days of uptime in D1, finds outages by itself and reports them to the owner through
 Cowtail. Incidents and maintenance are posted from its admin page or by the owner's agents, with no deployment.
 
@@ -25,7 +25,7 @@ status page, and `/admin` with the key `local-only` for the admin page. A local 
 - `src/services.ts` names the services and what is checked. Edit it to add, remove or pause one.
 - `src/worker.ts` holds the routes and starts both scheduled jobs.
 - `src/cron.ts` runs the checks, stores daily totals in minutes, and opens or ends outages. It runs each minute, but
-  checks only every 5 while no outage is open, because Convex bills every read of `/health`. A second job runs every
+  checks only every 2 while no outage is open, because Convex bills every read. A second job runs every
   15 minutes in an invocation of its own and opens an outage for a service without a recent result.
 - `src/alerts.ts` sends each outage to Cowtail, and tries again every minute until Cowtail has it.
 - `src/agent.ts` starts one of the owner's agents when an outage lasts three minutes.
