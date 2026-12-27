@@ -45,7 +45,8 @@ status page, and `/admin` with the key `local-only` for the admin page. A local 
 | `/admin` | Posts, updates and deletes incidents |
 | `/mcp` | The same for agents, as an MCP server, without deleting |
 
-Public responses are cached for 30 seconds. Cloudflare's free plan allows 10 ms of processing per invocation, so the
+Public responses are cached for 30 seconds. An open status page fetches itself again every minute while it is visible, and
+says its results are out of date only when they are over five minutes old. Cloudflare's free plan allows 10 ms of processing per invocation, so the
 check job sends its queries in one batch. Keep new per-service queries in that batch.
 
 ## Settings
