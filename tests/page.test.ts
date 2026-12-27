@@ -88,7 +88,10 @@ test('public responses never contain an address, a raw error, an alert setting o
 
 test('the pages load only files this Worker serves', async () => {
   const response = await worker.server.fetch('/');
-  expect(response.headers.get('Content-Security-Policy')).toContain("default-src 'none'");
+  const policy = response.headers.get('Content-Security-Policy');
+  expect(policy).toContain("default-src 'none'");
+  // An open tab fetches this page again for new results.
+  expect(policy).toContain("connect-src 'self'");
   const html = await response.text();
   const files = [...html.matchAll(/<(?:script|img|link rel="(?:stylesheet|icon)")[^>]*?(?:src|href)="([^"]+)"/g)];
   expect(files.length).toBeGreaterThan(3);

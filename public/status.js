@@ -1,5 +1,4 @@
-// The page's only script: the theme switch, and the out-of-date notice in a tab that stays open. The page is complete
-// without it. It reads nothing from the network.
+// The page's only script: the theme switch, and new results in a tab that stays open. The page is complete without it.
 (() => {
   const root = document.documentElement;
   const key = 'xenon-status-theme';
@@ -35,19 +34,32 @@
       label(theme);
     });
 
-    // An open tab never fetches newer results, so it must turn itself out of date. It checks again when the tab or the
-    // computer wakes, because timers may not have run.
-    const headline = document.getElementById('status-headline');
-    if (!headline) return;
-    const expires = Number(document.body.dataset.expiresAt);
-    const check = () => {
-      if (Date.now() <= expires) return;
-      document.getElementById('status-stale').hidden = false;
-      document.getElementById('status-hero').dataset.status = 'stale';
-      headline.textContent = headline.dataset.staleText;
+    if (!document.getElementById('status-hero')) return;
+    const partsOf = (page) => [...page.querySelector('#status-main > div').children];
+    const update = async () => {
+      if (document.hidden) return;
+      try {
+        const response = await fetch('/', { signal: AbortSignal.timeout(10_000) });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+        const [old, latest] = [partsOf(document), partsOf(page)];
+        document.body.dataset.expiresAt = page.body.dataset.expiresAt;
+        // Only what changed, so that the rest keeps its focus and text selection.
+        if (old.length !== latest.length) old[0].parentElement.replaceChildren(...latest);
+        else old.forEach((part, i) => part.isEqualNode(latest[i]) || part.replaceWith(latest[i]));
+      } catch {
+        // The server says when its results are old. Without it, the tab has to.
+        if (Date.now() <= Number(document.body.dataset.expiresAt)) return;
+        const headline = document.getElementById('status-headline');
+        document.getElementById('status-stale').hidden = false;
+        document.getElementById('status-hero').dataset.status = 'stale';
+        headline.textContent = headline.dataset.staleText;
+      }
     };
-    check();
-    setTimeout(check, Math.max(0, expires - Date.now()) + 1000);
-    document.addEventListener('visibilitychange', check);
+    // At once too, because a browser can restore a tab with a page it saved long ago.
+    update();
+    setInterval(update, 60_000);
+    document.addEventListener('visibilitychange', update);
+    addEventListener('online', update);
   });
 })();

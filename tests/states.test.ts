@@ -13,7 +13,7 @@ test.each([
   ['maintenance', 'Maintenance in progress', 'Maintenance', 'wrench'],
 ] as const)('the %s state reads as words and an icon, not only as a color', (name, headline, label, icon) => {
   const html = homePage(toView(STATES[name], NOW));
-  // The lamp's first icon is the one shown. Its second is the clock an open tab switches to.
+  // The lamp's first icon is the one shown. Its second is the clock a tab without a connection switches to.
   const [, lamp, title] = html.match(/xn-status-lamp">[\s\S]*?data-icon="([^"]+)"[\s\S]*?<h1[^>]*>([^<]*)<\/h1>/)!;
   expect(lamp).toBe(icon);
   expect(title).toBe(headline);

@@ -268,7 +268,7 @@ export function homePage(view: View): string {
     // A link rather than a button, so it works without JavaScript.
     actions: `${link('/', 'Refresh', 'refresh')}${toHistory}`,
     body: ` data-expires-at="${((view.checkedAt ?? 0) + STALE_AFTER) * 1000}"`,
-    // The hero holds the look of an outdated page too, which the script switches to in an open tab.
+    // The hero holds the look of an outdated page too, which the script switches to in a tab that cannot reach the server.
     main: `
         <div class="xn-status-hero" id="status-hero" data-status="${stale ? 'stale' : state.status}">
           <span class="xn-status-lamp">${stale ? '' : lampIcon(STATUS_LABEL[state.status].icon, 'xn-status-lamp-now')}${lampIcon('clock', 'xn-status-lamp-stale')}</span>

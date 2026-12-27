@@ -33,7 +33,7 @@ const readView = async (c: C) => {
 app.use(async (c, next) => {
   await next();
   const headers = {
-    'Content-Security-Policy': `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action ${c.req.path.startsWith('/admin') ? "'self'" : "'none'"}; frame-ancestors 'none'`,
+    'Content-Security-Policy': `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action ${c.req.path.startsWith('/admin') ? "'self'" : "'none'"}; frame-ancestors 'none'`,
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'no-referrer',
