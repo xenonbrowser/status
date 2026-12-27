@@ -37,6 +37,9 @@ const STALE_HEADLINE = 'Status out of date';
 
 // Lucide icon paths (ISC), drawn inline so the page loads nothing for them.
 const ICONS: Record<string, string> = {
+  fingerprint:
+    '<path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/><path d="M14 13.12c0 2.38 0 6.38-1 8.88"/><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/><path d="M2 12a10 10 0 0 1 18-6"/><path d="M2 16h.01"/><path d="M21.8 16c.2-2 .131-5.354 0-6"/><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2"/><path d="M8.65 22c.21-.66.45-1.32.57-2"/><path d="M9 6.8a6 6 0 0 1 9 5.2v2"/>',
+  key: '<path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z"/><circle cx="16.5" cy="7.5" r=".5" fill="currentColor"/>',
   check: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
   alert:
     '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>',
@@ -191,11 +194,13 @@ function shell({
   actions,
   main,
   body = '',
+  script = '',
 }: {
   title?: string;
   actions: string;
   main: string;
   body?: string;
+  script?: string;
 }): string {
   return `<!doctype html>
 <html lang="en">
@@ -208,7 +213,7 @@ function shell({
     <link rel="alternate" type="application/rss+xml" title="Xenon Sync Status" href="/rss" />
     <link rel="stylesheet" href="/vendor/xenon-design/styles/index.css" />
     <link rel="stylesheet" href="/status.css" />
-    <script src="/status.js"></script>
+    <script src="/status.js"></script>${script && `\n    <script src="${script}" defer></script>`}
   </head>
   <body data-xn-surface="marketing" data-xn-burst="subpage" class="xn-status-body"${body}>
     <a data-xn-skip-link href="#status-main">Skip to main content</a>
@@ -369,20 +374,49 @@ export function rss(view: View): string {
 const formError = (error: string | null) =>
   error ? `<p data-xn-status data-xn-tone="error" role="alert" id="form-error">${escape(error)}</p>` : '';
 
-export const signInPage = (error: string | null = null) =>
+/** The one form that needs the script, because only a script can ask the browser for a passkey. */
+const passkeyPage = (title: string, actions: string, path: string, label: string, fields = '', after = '') =>
   shell({
     title: 'Admin',
-    actions: toStatus,
-    main: `${heading('Status admin')}
-        <form method="post" action="/admin/session" data-xn-form class="xn-status-form">
-          ${formError(error)}
-          <div data-xn-field>
-            <label data-xn-label for="key">Admin key</label>
-            <input data-xn-input id="key" name="key" type="password" autocomplete="current-password" required autofocus${error ? ' aria-invalid="true" aria-describedby="form-error"' : ''} />
-          </div>
-          <div data-xn-form-actions><button type="submit" data-xn-button="primary">Sign in</button></div>
-        </form>`,
+    actions: `${toStatus}${actions}`,
+    script: '/admin.js',
+    main: `${heading(title)}
+        <noscript><p class="xn-status-empty">Passkeys need JavaScript.</p></noscript>
+        <form method="post" action="${path}" data-xn-form class="xn-status-form" id="passkey-form">
+          <p data-xn-status data-xn-tone="error" role="alert" id="form-error" hidden></p>${fields}
+          <div data-xn-form-actions><button type="submit" ${iconAttributes(label, { tone: 'primary' })}>${icon('fingerprint')}</button></div>
+        </form>${after}`,
   });
+
+/** `resume` is a form that needs the passkey first. The script sends it once the passkey is accepted. */
+export const signInPage = (resume?: { path: string; form: Map<string, string[]> }) =>
+  passkeyPage(
+    'Status admin',
+    link('/admin/register', 'Register a passkey', 'key'),
+    '/admin/session',
+    'Sign in with a passkey',
+    '',
+    resume &&
+      `
+        <form method="post" action="${escape(resume.path)}" id="resume-form" hidden>${[...resume.form]
+          .flatMap(([name, values]) =>
+            values.map((value) => `<input type="hidden" name="${escape(name)}" value="${escape(value)}" />`),
+          )
+          .join('')}</form>`,
+  );
+
+export const registerPage = () =>
+  passkeyPage(
+    'Register a passkey',
+    '',
+    '/admin/register',
+    'Register this passkey',
+    `
+          <div data-xn-field>
+            <label data-xn-label for="code">One-time code</label>
+            <input data-xn-input id="code" name="code" autocomplete="one-time-code" autocapitalize="none" spellcheck="false" required aria-describedby="form-error" />
+          </div>`,
+  );
 
 export interface ServiceDetail {
   id: string;

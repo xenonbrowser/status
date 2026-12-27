@@ -17,6 +17,8 @@
       "migrations_dir": "migrations",
     },
   ],
+  // Tries to sign in or to register a passkey, for each address and Cloudflare location.
+  "ratelimits": [{ "name": "ADMIN_LIMIT", "namespace_id": "1301", "simple": { "limit": 20, "period": 60 } }],
   // The first runs the checks. The second reports when the checks stop, in an invocation of its own.
   "triggers": { "crons": ["* * * * *", "*/15 * * * *"] },
 }

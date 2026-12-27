@@ -13,6 +13,9 @@ from [`tests/fixtures.ts`](../tests/fixtures.ts).
 - **State.** Each test starts on an empty database.
 - **Time.** `run(minute)` runs a scheduled job as if that many minutes had passed. Never wait for a real minute. A new
   failure is checked again after two seconds, so split tests with many failures across files, which run side by side.
+- **Access.** `worker.signIn()` registers a synthetic passkey from [`tests/passkey.ts`](../tests/passkey.ts) and returns
+  its session. `worker.admin()` runs a command of `pnpm admin`, and `worker.age(minutes)` makes every code, session and
+  token older. The limit on tries counts by address and outlasts a test, so each test has an address of its own.
 - **Cached responses.** Public pages are cached for 30 seconds. Finish the checks before the first request for a page. A
   change in the admin page clears the cache.
 

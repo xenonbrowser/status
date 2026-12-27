@@ -1,18 +1,10 @@
 import { expect, test } from 'vitest';
 import { SERVICES } from '../src/services';
-import { ADMIN_KEY, PRIVATE, useWorker } from './worker';
+import { incident, PRIVATE, useWorker } from './worker';
 
 const DAY = 24 * 60;
 const worker = useWorker();
-
-const incident = {
-  title: 'Delayed synchronization',
-  impact: 'degraded',
-  components: ['sync'],
-  state: 'investigating',
-  message: 'Changes reach other devices late.',
-};
-const feed = async () => JSON.parse(await worker.text('/status.json'));
+const { feed } = worker;
 const uptimeOf = (html: string, service: string) =>
   html.match(new RegExp(`>${service}</h3>[\\s\\S]*?aria-label="([^"]+)"`))?.[1];
 
@@ -99,18 +91,6 @@ test('the pages load only files this Worker serves', async () => {
     expect(file).toMatch(/^\/[^/]/);
     expect((await worker.server.fetch(file)).status, file).toBe(200);
   }
-});
-
-test('the admin pages need the key, and refuse a form sent from another site', async () => {
-  expect((await worker.server.fetch('/admin')).status).toBe(401);
-  expect(await worker.signIn('wrong')).toBe('');
-  expect((await worker.post('/admin/incidents', incident)).status).toBe(401);
-
-  const Cookie = await worker.signIn(ADMIN_KEY);
-  expect((await worker.server.fetch('/admin', { headers: { Cookie } })).status).toBe(200);
-  const foreign = await worker.post('/admin/incidents', incident, { Cookie, Origin: 'https://example.com' });
-  expect(foreign.status).toBe(403);
-  expect((await feed()).incidents).toEqual([]);
 });
 
 test('running the checks again adds no service and keeps the first start time', async () => {

@@ -1,8 +1,17 @@
 import { Hono, type Context } from 'hono';
+import { bodyLimit } from 'hono/body-limit';
 import { getCookie, setCookie } from 'hono/cookie';
 import { csrf } from 'hono/csrf';
-import { sha256 } from 'hono/utils/crypto';
-import { timingSafeEqual } from 'hono/utils/buffer';
+import {
+  readAccess,
+  register,
+  registrationOptions,
+  scopesOf,
+  SESSION_LASTS,
+  signIn,
+  signInOptions,
+  signOut,
+} from './access';
 import { runChecks, runStaleCheck } from './cron';
 import type { Env } from './env';
 import {
@@ -13,6 +22,7 @@ import {
   incidentFormPage,
   incidentPage,
   notFoundPage,
+  registerPage,
   rss,
   signInPage,
   type ServiceDetail,
@@ -21,8 +31,9 @@ import { deleteIncident, postIncident, refuse, type Draft } from './incidents';
 import { answerMcp } from './mcp';
 import { readIncident, readRows, toFeed, toView } from './model';
 
-type C = Context<{ Bindings: Env }>;
-const app = new Hono<{ Bindings: Env }>();
+type App = { Bindings: Env; Variables: { signedInAt: number } };
+type C = Context<App>;
+const app = new Hono<App>();
 
 const seconds = () => Math.floor(Date.now() / 1000);
 const readView = async (c: C) => {
@@ -98,33 +109,70 @@ app.notFound((c) => c.html(notFoundPage(), 404));
 
 // --- admin -----------------------------------------------------------------
 
-const COOKIE = 'status-admin';
-/** The cookie proves knowledge of the key without holding it. A new key ends every session. */
-const sessionFor = async (key: string) => (await sha256(`xenon-status-admin:${key}`))!;
+const COOKIE = 'status-session';
+/** Deleting an incident needs a passkey used this recently, in seconds. */
+const RECENT = 300;
+const cookieOptions = { path: '/admin', httpOnly: true, secure: true, sameSite: 'Strict' } as const;
 
-app.use('/admin/*', csrf(), async (c, next) => {
+app.use('/admin/*', csrf(), bodyLimit({ maxSize: 64 * 1024 }), async (c, next) => {
   c.header('Cache-Control', 'no-store');
   c.header('X-Robots-Tag', 'noindex');
-  if (!c.env.ADMIN_KEY) return c.html(signInPage('No admin key is set on the server.'), 503);
-  if (c.req.path === '/admin/session') return next();
-  const session = getCookie(c, COOKIE);
-  if (!session || !(await timingSafeEqual(session, await sessionFor(c.env.ADMIN_KEY))))
-    return c.html(signInPage(), 401);
   return next();
 });
 
-const cookieOptions = { path: '/admin', httpOnly: true, secure: true, sameSite: 'Strict' } as const;
+// Everything up to the next `app.use` answers without a session.
+const limited = async (c: C, next: () => Promise<void>) => {
+  const { success } = await c.env.ADMIN_LIMIT.limit({ key: c.req.header('CF-Connecting-IP') ?? '' });
+  return success ? next() : c.json({ error: 'Too many tries. Wait a minute.' }, 429);
+};
+const readAnswer = async (c: C) => {
+  const form = await readForm(c);
+  const field = (name: string) => form.get(name)?.[0] ?? '';
+  return {
+    code: field('code'),
+    answer: {
+      id: field('id'),
+      clientData: field('clientData'),
+      authenticatorData: field('authenticatorData'),
+      signature: field('signature'),
+    },
+  };
+};
 
-app.post('/admin/session', async (c) => {
-  const { key } = await c.req.parseBody();
-  if (typeof key !== 'string' || !(await timingSafeEqual(key, c.env.ADMIN_KEY)))
-    return c.html(signInPage('That key is not right.'), 401);
-  setCookie(c, COOKIE, await sessionFor(key), { ...cookieOptions, maxAge: 30 * 86400 });
-  return c.redirect('/admin', 303);
+app.get('/admin/register', (c) => c.html(registerPage()));
+app.post('/admin/register/options', limited, async (c) => {
+  const options = await registrationOptions(c.env, (await readAnswer(c)).code, seconds());
+  return options ? c.json(options) : c.json({ error: 'This code is wrong, used or expired.' }, 403);
 });
-app.post('/admin/session/end', (c) => {
+app.post('/admin/register', limited, async (c) => {
+  const { code, answer } = await readAnswer(c);
+  if (!(await register(c.env, code, answer, seconds())))
+    return c.json({ error: 'This passkey was not registered. Try again, or with a new code.' }, 403);
+  return c.json({ next: '/admin' });
+});
+app.post('/admin/session/options', limited, async (c) => c.json(await signInOptions(c.env, seconds())));
+app.post('/admin/session', limited, async (c) => {
+  const session = await signIn(c.env, (await readAnswer(c)).answer, getCookie(c, COOKIE), seconds());
+  if (!session) return c.json({ error: 'This passkey was not accepted. Try again.' }, 403);
+  setCookie(c, COOKIE, session, { ...cookieOptions, maxAge: SESSION_LASTS });
+  return c.json({});
+});
+app.post('/admin/session/end', async (c) => {
+  await signOut(c.env, getCookie(c, COOKIE) ?? '');
   setCookie(c, COOKIE, '', { ...cookieOptions, maxAge: 0 });
   return c.redirect('/admin', 303);
+});
+
+/** Asks for the passkey, then carries on: with the same page, or by sending the same form again. */
+const askToSignIn = async (c: C) =>
+  c.html(signInPage(c.req.method === 'POST' ? { path: c.req.path, form: await readForm(c) } : undefined), 401);
+
+app.use('/admin/*', async (c, next) => {
+  const { registered, signedInAt } = await readAccess(c.env, getCookie(c, COOKIE), seconds());
+  if (!registered) return c.html(registerPage(), 401);
+  if (signedInAt === null) return askToSignIn(c);
+  c.set('signedInAt', signedInAt);
+  return next();
 });
 
 const readDetails = async (c: C) =>
@@ -159,18 +207,30 @@ app.post('/admin/incidents/:id', async (c) => {
   return c.redirect('/admin', 303);
 });
 app.post('/admin/incidents/:id/delete', async (c) => {
+  if (seconds() - c.get('signedInAt') > RECENT) return askToSignIn(c);
   await deleteIncident(c.env.DB, c.req.param('id'));
   await forget(c, c.req.param('id'));
   return c.redirect('/admin', 303);
 });
 
+/** The text fields of a form. Anything else that is sent counts as an empty form. */
+async function readForm(c: C): Promise<Map<string, string[]>> {
+  const sent = await c.req.parseBody({ all: true }).catch(() => ({}));
+  return new Map(
+    Object.entries(sent).map(([name, value]) => [
+      name,
+      [value].flat().filter((entry): entry is string => typeof entry === 'string'),
+    ]),
+  );
+}
+
 async function readDraft(c: C): Promise<Draft> {
-  const form = await c.req.formData();
-  const text = (name: string) => String(form.get(name) ?? '').trim();
+  const form = await readForm(c);
+  const text = (name: string) => (form.get(name)?.[0] ?? '').trim();
   return {
     title: text('title'),
     impact: text('impact'),
-    components: form.getAll('components').map(String),
+    components: form.get('components') ?? [],
     state: text('state'),
     message: text('message'),
   };
@@ -181,9 +241,9 @@ async function readDraft(c: C): Promise<Draft> {
 app.all('/mcp', async (c) => {
   c.header('Cache-Control', 'no-store');
   const token = c.req.header('Authorization')?.match(/^Bearer (.+)$/i)?.[1];
-  if (!c.env.MCP_TOKEN || !token || !(await timingSafeEqual(token, c.env.MCP_TOKEN)))
-    return c.text('This address needs its token.', 401, { 'WWW-Authenticate': 'Bearer' });
-  return answerMcp(c.req.raw, {
+  const scopes = token ? await scopesOf(c.env, token, seconds()) : null;
+  if (!scopes) return c.text('This address needs its token.', 401, { 'WWW-Authenticate': 'Bearer' });
+  return answerMcp(c.req.raw, scopes, {
     read: async () => ({ ...toFeed(await readView(c)), checks: await readDetails(c) }),
     find: async (id) => {
       const incident = await readIncident(c.env.DB, id);

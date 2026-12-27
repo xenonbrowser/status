@@ -2,21 +2,29 @@
 import { createHmac } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, vi } from 'vitest';
 import { createTestHarness } from 'wrangler';
+import { change } from '../scripts/admin.ts';
+import { Authenticator } from './passkey';
 
-export const ADMIN_KEY = 'test-admin-key';
 export const MCP_TOKEN = 'test-mcp-token';
 const HEALTH_KEY = 'test-health-key';
 const COWTAIL_URL = 'https://cowtail.example/actions';
 const COWTAIL_TOKEN = 'test-cowtail-token';
 const AGENT_URL = 'https://agent.example/hook';
 const AGENT_SECRET = 'test-agent-secret';
+/** An incident as the admin form and an agent send it. */
+export const incident = {
+  title: 'Delayed synchronization',
+  impact: 'degraded',
+  components: ['sync'],
+  state: 'investigating',
+  message: 'Changes reach other devices late.',
+};
 /** Text that no public response may contain. */
 export const PRIVATE = [
   'auth.xenonbrowser.com',
   'sync.xenonbrowser.com',
   'HTTP 5',
   'cowtail',
-  ADMIN_KEY,
   MCP_TOKEN,
   HEALTH_KEY,
   'token-',
@@ -33,6 +41,9 @@ interface Item {
   open: boolean;
 }
 
+export const cookieOf = (response: { headers: { get(name: string): string | null } }) =>
+  response.headers.get('set-cookie')?.split(';')[0] ?? '';
+
 /** Without `checks`, the page has no key for them. */
 export function useWorker({ checks = true } = {}) {
   const server = createTestHarness({
@@ -41,7 +52,6 @@ export function useWorker({ checks = true } = {}) {
         configPath: './wrangler.jsonc',
         secrets: {
           ...(checks && { HEALTH_KEY }),
-          ADMIN_KEY,
           MCP_TOKEN,
           COWTAIL_URL,
           COWTAIL_TOKEN,
@@ -54,6 +64,7 @@ export function useWorker({ checks = true } = {}) {
   const start = Math.floor(Date.now() / 60_000) * 60_000;
   const healthy = { 'sign-in': 'up', sync: 'up', storage: 'up', email: 'up' };
 
+  let tests = 0;
   const worker = {
     server,
     /** The minute the runs count from. Read this rather than the clock, which may have moved on. */
@@ -78,6 +89,8 @@ export function useWorker({ checks = true } = {}) {
     broken: null as 'sign-in' | 'storage' | 'reply' | null,
     /** What the last check left behind for the next. */
     left: 0,
+    /** Where this test's requests come from. The limit on tries counts by address and outlasts a test. */
+    address: '192.0.2.1',
 
     /** Runs a scheduled job as if `minute` minutes had passed since the test began. */
     async run(minute: number, cron = '* * * * *') {
@@ -86,11 +99,46 @@ export function useWorker({ checks = true } = {}) {
     },
     up: () => (worker.health = healthy),
     down: (service: string) => (worker.health = { ...healthy, [service]: 'down' }),
+    feed: async () => JSON.parse(await worker.text('/status.json')),
     text: async (path: string) => (await server.fetch(path)).text(),
 
-    async signIn(key = ADMIN_KEY) {
-      const response = await worker.post('/admin/session', { key });
-      return response.headers.get('set-cookie')?.split(';')[0] ?? '';
+    /** Runs one command of `pnpm admin` on this Worker's database. Returns the secret it prints. */
+    async admin(...args: Parameters<typeof change>) {
+      const { DB } = await worker.env();
+      const { sql, secret } = change(...args);
+      await DB.batch(sql.map((statement) => DB.prepare(statement)));
+      return secret ?? '';
+    },
+    env: () => server.getWorker<{ DB: D1Database }>().getEnv(),
+    /** Makes every code, session and token as old as if this many minutes had passed. */
+    async age(minutes: number) {
+      const { DB } = await worker.env();
+      const by = minutes * 60;
+      await DB.batch([
+        DB.prepare(`UPDATE sessions SET created_at = created_at - ${by}, expires_at = expires_at - ${by}`),
+        DB.prepare(`UPDATE registration_codes SET expires_at = expires_at - ${by}`),
+        DB.prepare(`UPDATE mcp_tokens SET created_at = created_at - ${by}, expires_at = expires_at - ${by}`),
+      ]);
+    },
+
+    /** Asks for a challenge and answers it, as the page's script does. */
+    async answer(path: string, fields: Record<string, string>, respond: (challenge: string) => Record<string, string>) {
+      const { challenge } = (await (await worker.post(`${path}/options`, fields)).json()) as { challenge: string };
+      return worker.post(path, { ...fields, ...respond(challenge) });
+    },
+    /** Registers a passkey with a new code. */
+    async register(passkey = new Authenticator()) {
+      const code = await worker.admin('code');
+      const response = await worker.answer('/admin/register', { code }, (challenge) => passkey.create(challenge));
+      expect(response.status).toBe(200);
+      return passkey;
+    },
+    /** Signs in, with a new passkey unless one is given. Returns the session's cookie. */
+    async signIn(passkey?: Authenticator) {
+      const used = passkey ?? (await worker.register());
+      const response = await worker.answer('/admin/session', {}, (challenge) => used.get(challenge));
+      expect(response.status).toBe(200);
+      return cookieOf(response);
     },
     async post(path: string, fields: Record<string, string | string[]>, headers: Record<string, string> = {}) {
       const body = new URLSearchParams(
@@ -99,7 +147,12 @@ export function useWorker({ checks = true } = {}) {
       const { url } = await server.listen();
       return server.fetch(path, {
         method: 'POST',
-        headers: { Origin: url.origin, 'Content-Type': 'application/x-www-form-urlencoded', ...headers },
+        headers: {
+          Origin: url.origin,
+          'Content-Type': 'application/x-www-form-urlencoded',
+          'CF-Connecting-IP': worker.address,
+          ...headers,
+        },
         body: body.toString(),
         redirect: 'manual',
       });
@@ -188,6 +241,7 @@ export function useWorker({ checks = true } = {}) {
       asked: [],
       broken: null,
       left: 0,
+      address: `192.0.2.${(tests += 1)}`,
     });
     await server.getWorker().applyD1Migrations('DB');
     // The harness sends the Worker's own requests through this process, so nothing reaches the network.
