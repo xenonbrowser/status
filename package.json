@@ -11,12 +11,13 @@
   "type": "module",
   "scripts": {
     "prepare": "rm -rf public/vendor && mkdir -p public/vendor/xenon-design && cd node_modules/@xenonbrowser/design && cp -R src/styles src/assets NOTICE.md \"$OLDPWD/public/vendor/xenon-design/\"",
-    "dev": "wrangler d1 migrations apply DB --local && wrangler dev --var ADMIN_KEY:local-only --var MCP_TOKEN:local-only",
+    "dev": "wrangler d1 migrations apply DB --local && wrangler dev --port 8787 --var ADMIN_ORIGIN:http://localhost:8787 --var MCP_TOKEN:local-only",
+    "admin": "node scripts/admin.ts",
     "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
     "check": "pnpm run lint && pnpm run fmt:check && pnpm run typecheck && pnpm run test",
-    "lint": "oxlint --deny-warnings src tests public",
-    "fmt": "oxfmt src tests public",
-    "fmt:check": "oxfmt --check src tests public",
+    "lint": "oxlint --deny-warnings src scripts tests public",
+    "fmt": "oxfmt src scripts tests public",
+    "fmt:check": "oxfmt --check src scripts tests public",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tests",
     "test": "maudecode-ci rules --config .github/test-rules.json && vitest run && maudecode-ci test-durations --config .github/test-durations.json dist/junit.xml"
   },

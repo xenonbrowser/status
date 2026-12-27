@@ -17,8 +17,10 @@ pnpm dev
 ```
 
 `pnpm dev` creates the local database, applies every migration and starts the Worker. Open the address it prints for the
-status page, and `/admin` with the key `local-only` for the admin page. A local run makes no checks by itself. Open
-`/cdn-cgi/handler/scheduled?cron=*+*+*+*+*` to run them once. That checks the live services.
+status page. For the admin page, run `pnpm admin code` and [register a passkey](docs/access.md#register-a-passkey) at
+`http://localhost:8787/admin`. No other address works, because a passkey belongs to one. `/mcp` takes the token
+`local-only`. A local run makes no checks by itself. Open `/cdn-cgi/handler/scheduled?cron=*+*+*+*+*` to run them once.
+That checks the live services.
 
 ## How it works
 
@@ -32,8 +34,10 @@ status page, and `/admin` with the key `local-only` for the admin page. A local 
 - `src/agent.ts` starts one of the owner's agents when an outage lasts three minutes.
 - `src/model.ts` turns the stored rows into what the page shows. `src/html.ts` renders every page on the server.
 - `src/incidents.ts` stores what the admin page and agents post, and refuses text that must not be public.
+- `src/access.ts` decides who may open the admin page and what a token for `/mcp` allows. `src/webauthn.ts` checks what
+  a passkey signed, and `scripts/admin.ts` creates and revokes codes and tokens. See [Access](docs/access.md).
 - `src/mcp.ts` lets an agent read the status and post incidents.
-- `public/` holds the stylesheet and the script. `pnpm install` copies the pinned `@xenonbrowser/design` there.
+- `public/` holds the stylesheet and the scripts. `pnpm install` copies the pinned `@xenonbrowser/design` there.
 
 | Address | What it shows |
 | --- | --- |
@@ -42,7 +46,7 @@ status page, and `/admin` with the key `local-only` for the admin page. A local 
 | `/incidents/<id>` | One incident and its updates |
 | `/status.json` | The same status for programs. `generatedAt` is the time of the latest check. |
 | `/rss` | Incidents and failed checks as a feed |
-| `/admin` | Posts, updates and deletes incidents |
+| `/admin` | Posts, updates and deletes incidents, with a passkey |
 | `/mcp` | The same for agents, as an MCP server, without deleting |
 
 Public responses are cached for 30 seconds. An open status page fetches itself again every minute while it is visible, and
@@ -55,9 +59,8 @@ Each one is a Worker secret. Set one with `wrangler secret put <name>`.
 
 | Name | Value |
 | --- | --- |
-| `ADMIN_KEY` | The key for `/admin`. Changing it signs everyone out. |
 | `HEALTH_KEY` | The `XENON_HEALTH_KEY` of the production service. Without it, as in a local run, the page only reads the service's latest results. |
-| `MCP_TOKEN` | What agents send to `/mcp` as a bearer token. Without it, `/mcp` refuses everyone. Never reuse the admin key. |
+| `MCP_TOKEN` | The older bearer token that agents share for `/mcp`. It reads the status and writes incidents, and nothing else. Without it, only [tokens of their own](docs/access.md#tokens-for-mcp) work. |
 | `COWTAIL_URL` | Cowtail's base address, up to but not including `/api` |
 | `COWTAIL_TOKEN` | The token of this page's Cowtail source. Without both Cowtail settings, no alert is sent. |
 | `AGENT_URL` | The webhook that starts an agent, a [T3 Code scheduled task](https://github.com/pingdotgg/t3code/blob/main/docs/user/project-settings.md#webhook-automations). It holds a key of its own. |

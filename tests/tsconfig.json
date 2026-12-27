@@ -7,7 +7,9 @@
     "types": ["node", "@cloudflare/workers-types"],
     "skipLibCheck": true,
     "noUnusedLocals": true,
-    "noUnusedParameters": true
+    "noUnusedParameters": true,
+    "allowImportingTsExtensions": true,
+    "noEmit": true
   },
-  "include": ["."]
+  "include": [".", "../scripts"]
 }

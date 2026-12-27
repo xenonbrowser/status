@@ -2,6 +2,7 @@
 // free plan's processing limit on a cold start, so only the tests use it: its client drives this file.
 import type { Draft } from './incidents';
 import { IMPACTS, STATES } from './model';
+import type { Scope } from './scopes';
 import { SERVICES } from './services';
 
 const VERSIONS = ['2025-11-25', '2025-06-18', '2025-03-26'];
@@ -37,6 +38,13 @@ const input = (properties: object, required: string[]) => ({
   required,
   additionalProperties: false,
 });
+
+/** The one scope each tool needs. A tool that is not listed here can be neither seen nor called. */
+const SCOPE_OF: Record<string, Scope> = {
+  get_status: 'status:read',
+  post_incident: 'incidents:post',
+  update_incident: 'incidents:update',
+};
 
 const TOOLS = [
   {
@@ -101,8 +109,8 @@ async function callTool(name: unknown, sent: Record<string, unknown>, page: Stat
   return 'refusal' in result ? text(result.refusal, true) : text(`Published as incident ${result.id}.`);
 }
 
-/** Answers one MCP request. The caller has checked the token. */
-export async function answerMcp(request: Request, page: StatusPage): Promise<Response> {
+/** Answers one MCP request. The caller has checked the token, which allows `scopes` and nothing else. */
+export async function answerMcp(request: Request, scopes: Set<string>, page: StatusPage): Promise<Response> {
   if (request.method !== 'POST') return new Response(null, { status: 405, headers: { Allow: 'POST' } });
   const message = await request.json<any>().catch(() => null);
   const error = (code: number, reason: string, status = 200) =>
@@ -121,8 +129,10 @@ export async function answerMcp(request: Request, page: StatusPage): Promise<Res
       instructions: INSTRUCTIONS,
     };
   else if (method === 'ping') result = {};
-  else if (method === 'tools/list') result = { tools: TOOLS };
+  else if (method === 'tools/list') result = { tools: TOOLS.filter(({ name }) => scopes.has(SCOPE_OF[name])) };
   else if (method === 'tools/call') {
+    if (Object.hasOwn(SCOPE_OF, params.name) && !scopes.has(SCOPE_OF[params.name]))
+      return error(-32602, `This token does not allow ${SCOPE_OF[params.name]}.`);
     result = await callTool(params.name, params.arguments ?? {}, page);
     if (!result) return error(-32602, 'No tool has this name.');
   }
