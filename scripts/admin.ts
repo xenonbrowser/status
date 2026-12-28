@@ -4,12 +4,15 @@ import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { parseArgs } from 'node:util';
 import { SCOPES } from '../src/scopes.ts';
+import { STATUS_URL } from '../src/services.ts';
 
 const CODE_MINUTES = 15;
+/** Where `pnpm dev` runs the admin page. */
+const LOCAL_URL = 'http://localhost:8787';
 const MAX_DAYS = 90;
 const USAGE = `pnpm admin <command> [--remote]
 
-  code                                          Print a code that registers one passkey within ${CODE_MINUTES} minutes
+  code                                          Print a link that registers one passkey within ${CODE_MINUTES} minutes
   token <name> --scopes <scope,...> [--days n]  Print a new token for /mcp, valid for 30 days or at most ${MAX_DAYS}
   list                                          Passkeys, open sessions and tokens
   revoke-token <name>
@@ -125,7 +128,8 @@ function main() {
   }
   const { sql, secret } = change(command, target, values.scopes, values.days);
   const [removed] = run(sql);
-  console.log(secret ?? `Removed ${removed.results.length}.`);
+  const link = `${values.remote ? STATUS_URL : LOCAL_URL}/admin/register?code=${secret}`;
+  console.log(command === 'code' ? link : (secret ?? `Removed ${removed.results.length}.`));
 }
 
 if (import.meta.main) {

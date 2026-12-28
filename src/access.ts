@@ -41,15 +41,19 @@ async function isOurs(db: D1Database, challenge: string, purpose: string, now: n
 
 const forCode = (hash: string) => `register.${hash}`;
 
-/** What the browser needs to create a passkey, or null without a valid code. The code stays valid until it is used. */
-export async function registrationOptions(env: Env, code: string, now: number) {
-  const hash = await hashOfCode(code);
+/** Whether this code can still register a passkey. Asking does not use it up. */
+export async function isValidCode(env: Env, code: string, now: number): Promise<boolean> {
   const found = await env.DB.prepare('SELECT 1 FROM registration_codes WHERE hash = ? AND expires_at > ?')
-    .bind(hash, now)
+    .bind(await hashOfCode(code), now)
     .first();
-  if (!found) return null;
+  return found !== null;
+}
+
+/** What the browser needs to create a passkey, or null without a valid code. */
+export async function registrationOptions(env: Env, code: string, now: number) {
+  if (!(await isValidCode(env, code, now))) return null;
   return {
-    challenge: await newChallenge(env.DB, forCode(hash), now),
+    challenge: await newChallenge(env.DB, forCode(await hashOfCode(code)), now),
     rp: { id: siteOf(env), name: 'Xenon Status' },
     // One account, so a password manager replaces its older passkey for this page.
     user: { id: 'owner', name: 'Status admin', displayName: 'Status admin' },
@@ -120,15 +124,11 @@ export async function signOut(env: Env, session: string): Promise<void> {
     .run();
 }
 
-/** When this session's passkey was used, or null without a valid session, and whether there is any passkey yet. */
-export async function readAccess(env: Env, session: string | undefined, now: number) {
-  const row = await env.DB.prepare(
-    `SELECT EXISTS (SELECT 1 FROM passkeys) AS registered,
-       (SELECT created_at FROM sessions WHERE hash = ? AND expires_at > ?) AS signedInAt`,
-  )
+/** When this session's passkey was used, or null without a valid session. */
+export async function readSignedInAt(env: Env, session: string | undefined, now: number): Promise<number | null> {
+  return env.DB.prepare('SELECT created_at FROM sessions WHERE hash = ? AND expires_at > ?')
     .bind(await hashOf(session ?? ''), now)
-    .first<{ registered: number; signedInAt: number | null }>();
-  return { registered: Boolean(row?.registered), signedInAt: row?.signedInAt ?? null };
+    .first<number>('created_at');
 }
 
 // --- agents ----------------------------------------------------------------
