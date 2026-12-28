@@ -11,16 +11,18 @@ const passkeys = async () => {
   const { DB } = await worker.env();
   return DB.prepare('SELECT COUNT(*) AS count FROM passkeys').first<number>('count');
 };
+const registerPage = (code: string) => worker.server.fetch(`/admin/register?code=${code}`);
 const askWith = (code: string) => worker.post('/admin/register/options', { code });
 
-test('before the first passkey, the admin page offers only registration', async () => {
+test('without a session, the admin page offers only sign-in, even before the first passkey', async () => {
   worker.down('sync');
   await worker.run(0);
   for (const path of ['/admin', '/admin/incidents/new', '/admin/incidents/any']) {
     const response = await worker.server.fetch(path);
     expect(response.status).toBe(401);
     const html = await response.text();
-    expect(html).toContain('One-time code');
+    expect(html).toContain('Sign in with a passkey');
+    expect(html).not.toMatch(/regist/i);
     for (const { title } of SERVICES) expect(html).not.toContain(title);
     expect(html).not.toContain('Incident');
   }
@@ -28,14 +30,20 @@ test('before the first passkey, the admin page offers only registration', async 
 
 // --- codes -----------------------------------------------------------------
 
-test('a code registers one passkey, signs nobody in, and does not work again', async () => {
+test('a code opens the registration page and registers one passkey, signs nobody in, and does not work again', async () => {
+  expect((await registerPage('')).status).toBe(404);
   const code = await worker.admin('code');
+  expect((await registerPage('')).status).toBe(404);
+  const page = await registerPage(code);
+  expect(page.status).toBe(200);
+  expect(await page.text()).toContain(`name="code" value="${code}"`);
   const passkey = new Authenticator();
   const response = await worker.answer('/admin/register', { code }, (challenge) => passkey.create(challenge));
   expect(response.status).toBe(200);
   expect(cookieOf(response)).toBe('');
   expect((await open('')).status).toBe(401);
 
+  expect((await registerPage(code)).status).toBe(404);
   expect((await askWith(code)).status).toBe(403);
   expect((await open(await worker.signIn(passkey))).status).toBe(200);
 });
@@ -47,6 +55,7 @@ test.each([
   const code = await worker.admin('code');
   const { challenge } = (await (await askWith(code)).json()) as { challenge: string };
   await end();
+  expect((await registerPage(code)).status).toBe(404);
   expect((await askWith(code)).status).toBe(403);
   // The browser may have asked in time and answer too late.
   const late = await worker.post('/admin/register', { code, ...new Authenticator().create(challenge) });
@@ -67,7 +76,7 @@ test('when every passkey is lost, a new code registers the next one', async () =
   const lost = await worker.signIn();
   expect((await open(lost)).status).toBe(200);
   await worker.admin('revoke-passkey', 'all');
-  expect(await (await open(lost)).text()).toContain('One-time code');
+  expect((await open(lost)).status).toBe(401);
   expect((await open(await worker.signIn())).status).toBe(200);
 });
 

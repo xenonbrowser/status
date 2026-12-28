@@ -17,10 +17,10 @@ pnpm dev
 ```
 
 `pnpm dev` creates the local database, applies every migration and starts the Worker. Open the address it prints for the
-status page. For the admin page, run `pnpm admin code` and [register a passkey](docs/access.md#register-a-passkey) at
-`http://localhost:8787/admin`. No other address works, because a passkey belongs to one. `/mcp` takes the token
-`local-only`. A local run makes no checks by itself. Open `/cdn-cgi/handler/scheduled?cron=*+*+*+*+*` to run them once.
-That checks the live services.
+status page. For the admin page, run `pnpm admin code` and open the link it prints to
+[register a passkey](docs/access.md#register-a-passkey), then sign in at `http://localhost:8787/admin`. No other address
+works, because a passkey belongs to one. `/mcp` takes the token `local-only`. A local run makes no checks by itself. Open
+`/cdn-cgi/handler/scheduled?cron=*+*+*+*+*` to run them once. That checks the live services.
 
 ## How it works
 

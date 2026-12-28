@@ -3,7 +3,8 @@ import { bodyLimit } from 'hono/body-limit';
 import { getCookie, setCookie } from 'hono/cookie';
 import { csrf } from 'hono/csrf';
 import {
-  readAccess,
+  isValidCode,
+  readSignedInAt,
   register,
   registrationOptions,
   scopesOf,
@@ -139,15 +140,19 @@ const readAnswer = async (c: C) => {
   };
 };
 
-app.get('/admin/register', (c) => c.html(registerPage()));
+// Without the link that `pnpm admin code` prints, this page does not exist.
+app.get('/admin/register', async (c) => {
+  const code = c.req.query('code') ?? '';
+  return (await isValidCode(c.env, code, seconds())) ? c.html(registerPage(code)) : c.notFound();
+});
 app.post('/admin/register/options', limited, async (c) => {
   const options = await registrationOptions(c.env, (await readAnswer(c)).code, seconds());
-  return options ? c.json(options) : c.json({ error: 'This code is wrong, used or expired.' }, 403);
+  return options ? c.json(options) : c.json({ error: 'This link is used or expired.' }, 403);
 });
 app.post('/admin/register', limited, async (c) => {
   const { code, answer } = await readAnswer(c);
   if (!(await register(c.env, code, answer, seconds())))
-    return c.json({ error: 'This passkey was not registered. Try again, or with a new code.' }, 403);
+    return c.json({ error: 'This passkey was not registered. Try again, or with a new link.' }, 403);
   return c.json({ next: '/admin' });
 });
 app.post('/admin/session/options', limited, async (c) => c.json(await signInOptions(c.env, seconds())));
@@ -168,8 +173,7 @@ const askToSignIn = async (c: C) =>
   c.html(signInPage(c.req.method === 'POST' ? { path: c.req.path, form: await readForm(c) } : undefined), 401);
 
 app.use('/admin/*', async (c, next) => {
-  const { registered, signedInAt } = await readAccess(c.env, getCookie(c, COOKIE), seconds());
-  if (!registered) return c.html(registerPage(), 401);
+  const signedInAt = await readSignedInAt(c.env, getCookie(c, COOKIE), seconds());
   if (signedInAt === null) return askToSignIn(c);
   c.set('signedInAt', signedInAt);
   return next();
