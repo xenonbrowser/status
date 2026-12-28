@@ -18,20 +18,7 @@
   min-inline-size: 0;
 }
 
-.xn-status-brand-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 2rem;
-  height: 2rem;
-  padding: 0.25rem;
-  border-radius: var(--xn-radius-md);
-  border: 1px solid var(--xn-color-border-strong);
-  background-image:
-    radial-gradient(circle at 20% 20%, color-mix(in srgb, var(--xn-brand-glint) 45%, transparent), transparent 62%),
-    radial-gradient(circle at 84% 84%, color-mix(in srgb, var(--xn-brand-violet) 50%, transparent), transparent 64%),
-    linear-gradient(180deg, var(--xn-brand-indigo-800), var(--xn-brand-indigo-950));
-  box-shadow: var(--xn-shadow-inset-highlight), var(--xn-shadow-glow);
+.xn-status-brand-symbol {
   flex: none;
 }
 

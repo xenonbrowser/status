@@ -220,7 +220,7 @@ function shell({
     <div data-xn-container>
       <header data-xn-header class="xn-status-header">
         <a data-xn-brand href="/">
-          <span aria-hidden="true" class="xn-status-brand-badge"><img src="/vendor/xenon-design/assets/sync-symbol.svg" alt="" width="24" height="24" /></span>
+          <img class="xn-status-brand-symbol" src="/vendor/xenon-design/assets/sync-symbol.svg" alt="" width="32" height="32" />
           <span data-xn-font="display">Xenon Sync Status</span>
         </a>
         <div data-xn-actions>
